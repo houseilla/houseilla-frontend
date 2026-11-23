@@ -12,7 +12,7 @@ import PropertyImageSlider from '../../../../components/PropertyImageSlider.vue'
 
 const route = useRoute();
 const router = useRouter();
-const { isSelected, toggleSelectListing } = usePropertySelection();
+const { selectedListings, isSelected, toggleSelectListing } = usePropertySelection();
 
 const isLoading = ref(true);
 const loadError = ref('');
@@ -57,15 +57,100 @@ const formatIndianPrice = (price: number, purpose: AdvertisementPurpose): string
     return `₹${amount.toLocaleString('en-IN')}`;
 };
 
-const formattedPostedDate = computed<string>(() => {
-    if (!property.value?.createDate) return '—';
-    const parsed = new Date(property.value.createDate);
-    if (Number.isNaN(parsed.getTime())) return property.value.createDate;
+const formatDateLabel = (rawDate?: string): string => {
+    if (!rawDate) return '—';
+    const parsed = new Date(rawDate);
+    if (Number.isNaN(parsed.getTime())) return rawDate;
     return parsed.toLocaleDateString('en-IN', {
         day: 'numeric',
         month: 'short',
         year: 'numeric'
     });
+};
+
+const formattedPostedDate = computed<string>(() => formatDateLabel(property.value?.createDate));
+
+// Dynamic property-type specifications from hydrated AdvertisementDetailDTO
+const propertySpecs = computed<Array<{ label: string; value: string }>>(() => {
+    const ad = property.value;
+    if (!ad) return [];
+    const type = Number(ad.propertyType);
+
+    if (type === AdvertisementPropertyType.FLAT && ad.flatDetail) {
+        const d = ad.flatDetail;
+        return [
+            { label: 'Configuration', value: d.flatType || '—' },
+            { label: 'Carpet Area', value: d.carpetArea ? `${d.carpetArea.toLocaleString('en-IN')} sq.ft` : '—' },
+            {
+                label: 'Floor & Building',
+                value: `${d.floorNumber != null ? `Floor ${d.floorNumber}` : '—'}${d.buildingRising ? ` (${d.buildingRising})` : ''}`
+            },
+            { label: 'Community Type', value: d.isCommunity ? 'Gated Community' : 'Standalone Building' },
+            { label: 'Lift Available', value: d.liftAvailable ? 'Yes' : 'No' },
+            { label: 'Parking Slots', value: String(d.parkings ?? 0) },
+            { label: 'Possession By', value: formatDateLabel(d.possessionBy) },
+            { label: 'Property Age', value: d.propertyAge != null ? `${d.propertyAge} yrs` : '—' }
+        ];
+    }
+
+    if (type === AdvertisementPropertyType.HOUSE && ad.houseDetail) {
+        const d = ad.houseDetail;
+        return [
+            { label: 'Land Area', value: d.landArea ? `${d.landArea.toLocaleString('en-IN')} sq.ft` : '—' },
+            { label: 'Carpet Area', value: d.carpetArea ? `${d.carpetArea.toLocaleString('en-IN')} sq.ft` : '—' },
+            { label: 'Total Floors', value: d.floors != null ? String(d.floors) : '—' },
+            { label: 'Parking Slots', value: String(d.noOfParking ?? 0) },
+            { label: 'Road Facing', value: d.roadFacing || '—' },
+            { label: 'Road Width', value: d.roadWidth ? `${d.roadWidth} ft` : '—' }
+        ];
+    }
+
+    if (
+        (type === AdvertisementPropertyType.PRIVATE_LAND ||
+            type === AdvertisementPropertyType.COMMERCIAL_LAND) &&
+        ad.landDetail
+    ) {
+        return [
+            {
+                label: 'Total Land Area',
+                value: ad.landDetail.landArea ? `${ad.landDetail.landArea.toLocaleString('en-IN')} sq.ft` : '—'
+            }
+        ];
+    }
+
+    if (type === AdvertisementPropertyType.OFFICE && ad.officeDetail) {
+        const d = ad.officeDetail;
+        return [
+            { label: 'Office Area', value: d.area ? `${d.area.toLocaleString('en-IN')} sq.ft` : '—' },
+            { label: 'Floor Number', value: d.floorNo != null ? String(d.floorNo) : '—' },
+            { label: 'Furnishing Status', value: d.furnishedType || '—' }
+        ];
+    }
+
+    if (type === AdvertisementPropertyType.SHOP && ad.shopDetail) {
+        const d = ad.shopDetail;
+        return [
+            { label: 'Shop Area', value: d.area ? `${d.area.toLocaleString('en-IN')} sq.ft` : '—' },
+            { label: 'Floor Number', value: d.floorNo != null ? String(d.floorNo) : '—' }
+        ];
+    }
+
+    if (type === AdvertisementPropertyType.WAREHOUSE && ad.warehouseDetail) {
+        return [
+            {
+                label: 'Warehouse Area',
+                value: ad.warehouseDetail.area ? `${ad.warehouseDetail.area.toLocaleString('en-IN')} sq.ft` : '—'
+            }
+        ];
+    }
+
+    return [];
+});
+
+const amenityTags = computed<string[]>(() => {
+    const raw = property.value?.flatDetail?.amenities || '';
+    if (!raw.trim()) return [];
+    return raw.split(',').map((item) => item.trim()).filter(Boolean);
 });
 
 const loadPropertyDetails = async () => {
@@ -79,8 +164,9 @@ const loadPropertyDetails = async () => {
     loadError.value = '';
 
     try {
+        const cached = selectedListings.value.find((item) => item.id === propertyId.value);
         const [ad, media] = await Promise.all([
-            advertisementService.getAdvertisementById(propertyId.value),
+            cached ? Promise.resolve(cached) : advertisementService.getAdvertisementById(propertyId.value),
             advertisementService.getAdvertisementImages(propertyId.value).catch(() => [])
         ]);
         property.value = ad;
@@ -112,6 +198,7 @@ const goBack = () => {
 onMounted(loadPropertyDetails);
 watch(() => route.params.id, loadPropertyDetails);
 </script>
+
 <template>
     <div class="listings-page-shell">
         <div class="listings-inner-container" style="max-width: 1080px;">
@@ -159,16 +246,18 @@ watch(() => route.params.id, loadPropertyDetails);
             <!-- Main Property Content -->
             <div v-else class="vertical-stack-form animate-fade-in">
 
-                <!-- Reusable Image Slider Card -->
+                <!-- Reusable Uncropped Image Slider Card -->
                 <div class="neomorphic-card-base" style="padding: 18px; border-radius: 16px;">
                     <PropertyImageSlider
                         :media="mediaList"
                         :alt-text="`${formatPropertyType(property.propertyType)} in ${property.areaName}`"
-                        height="400px"
+                        height="420px"
+                        fit-mode="contain"
                         :show-thumbnails="true"
                         :placeholder-label="`No Photos for This ${formatPropertyType(property.propertyType)}`"
                     />
                 </div>
+
                 <!-- Price & Primary Action Bar -->
                 <div class="neomorphic-card-base"
                     style="padding: 24px; border-radius: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;">
@@ -206,6 +295,38 @@ watch(() => route.params.id, loadPropertyDetails);
                             style="height: 46px; padding: 0 24px; border-radius: 12px; font-size: 13.5px; font-weight: 800; cursor: pointer; border: none; background: var(--accent-color); color: #ffffff;">
                             Enquire Now
                         </button>
+                    </div>
+                </div>
+                <!-- Type-Specific Property Specifications Card -->
+                <div v-if="propertySpecs.length > 0" class="neomorphic-card-base"
+                    style="padding: 24px; border-radius: 16px;">
+                    <h2 style="font-size: 16px; font-weight: 800; margin-bottom: 14px;">
+                        {{ formatPropertyType(property.propertyType) }} Specifications
+                    </h2>
+                    <div class="tiles-three-col-grid">
+                        <div v-for="spec in propertySpecs" :key="spec.label"
+                            style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08);">
+                            <div class="flat-field-top-label">{{ spec.label }}</div>
+                            <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">{{ spec.value }}</div>
+                        </div>
+                    </div>
+
+                    <!-- Flat Amenities Chips -->
+                    <div v-if="amenityTags.length > 0" style="margin-top: 16px;">
+                        <div class="flat-field-top-label" style="margin-bottom: 8px;">Amenities</div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                            <span v-for="tag in amenityTags" :key="tag" class="filter-chip-pill">
+                                {{ tag }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Additional Land Notes -->
+                    <div v-if="property.landDetail?.description" style="margin-top: 16px;">
+                        <div class="flat-field-top-label">Land Highlights</div>
+                        <p style="font-size: 13.5px; line-height: 1.55; opacity: 0.85; margin-top: 4px;">
+                            {{ property.landDetail.description }}
+                        </p>
                     </div>
                 </div>
 

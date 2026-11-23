@@ -93,4 +93,12 @@ export interface Advertisement {
   isPremium: number;
   updateDate?: string; 
   createDate?: string; 
+
+  // Hydrated property-type details returned by search & detail endpoints
+  flatDetail?: FlatDetail | null;
+  houseDetail?: HouseDetail | null;
+  landDetail?: LandDetail | null;
+  officeDetail?: OfficeDetail | null;
+  shopDetail?: ShopDetail | null;
+  warehouseDetail?: WarehouseDetail | null;
 }
