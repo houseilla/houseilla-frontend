@@ -20,7 +20,13 @@ const router = createRouter({
       path: '/property/:id',
       name: 'property-detail',
       component: PropertyDetailView
+    },
+    {
+      path: '/enquiry',
+      name: 'enquiry',
+      component: () => import('../views/EnquiryView.vue')
     }
+
   ]
 })
 

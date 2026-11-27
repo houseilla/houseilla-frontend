@@ -112,7 +112,12 @@ const loadListings = async () => {
     isLoading.value = true;
     fetchError.value = '';
 
-    const pageFromUrl = route.query.page ? Math.max(0, Number(route.query.page) || 0) : 0;
+    if (Object.keys(route.query).length > 0) {
+        sessionStorage.setItem('houseilla_last_listings_query', JSON.stringify(route.query));
+    }
+
+
+   const pageFromUrl = route.query.page ? Math.max(0, Number(route.query.page) || 0) : 0;
 
     try {
         const pageData = await advertisementService.searchAdvertisements({
@@ -120,6 +125,14 @@ const loadListings = async () => {
             ...(route.query.purposes ? { purposes: String(route.query.purposes) } : {}),
             types: route.query.types ? String(route.query.types) : undefined,
             budget: route.query.budget ? String(route.query.budget) : undefined,
+            ...(route.query.minBudget ? { minBudget: String(route.query.minBudget) } : {}),
+            ...(route.query.maxBudget ? { maxBudget: String(route.query.maxBudget) } : {}),
+            ...(route.query.saleMin ? { saleMin: String(route.query.saleMin) } : {}),
+            ...(route.query.saleMax ? { saleMax: String(route.query.saleMax) } : {}),
+            ...(route.query.rentMin ? { rentMin: String(route.query.rentMin) } : {}),
+            ...(route.query.rentMax ? { rentMax: String(route.query.rentMax) } : {}),
+            ...(route.query.leaseMin ? { leaseMin: String(route.query.leaseMin) } : {}),
+            ...(route.query.leaseMax ? { leaseMax: String(route.query.leaseMax) } : {}),
             pincode: route.query.pincode ? String(route.query.pincode) : undefined,
             pincodes: route.query.pincodes ? String(route.query.pincodes) : undefined,
             q: route.query.q ? String(route.query.q) : undefined,
@@ -217,10 +230,9 @@ watch(() => route.query, loadListings);
                     </p>
                 </div>
 
-                <button type="button" @click="goBackToSearch" class="universal-back-arrow-btn"
-                    title="Back to Search">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <button type="button" @click="goBackToSearch" class="universal-back-arrow-btn" title="Back to Search">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                        stroke-linecap="round" stroke-linejoin="round">
                         <line x1="19" y1="12" x2="5" y2="12"></line>
                         <polyline points="12 19 5 12 12 5"></polyline>
                     </svg>
@@ -254,7 +266,8 @@ watch(() => route.query, loadListings);
 
             <div v-else-if="listings.length === 0" class="listings-status-box">
                 <p style="font-weight: 700; margin-bottom: 8px;">No properties matched these exact filters.</p>
-                <p style="opacity: 0.65; margin-bottom: 16px;">Try broadening your location or selecting another property type.</p>
+                <p style="opacity: 0.65; margin-bottom: 16px;">Try broadening your location or selecting another
+                    property type.</p>
                 <button type="button" @click="goBackToSearch" class="flat-full-width-action-btn"
                     style="max-width: 240px; margin: 0 auto;">
                     <span class="btn-label-text">Back to Search Filters</span>
@@ -265,8 +278,7 @@ watch(() => route.query, loadListings);
                 <div class="tiles-four-col-grid">
                     <div v-for="item in listings" :key="item.id"
                         class="shared-grid-tile is-solid-item-tile property-result-card"
-                        :class="{ 'is-selected-card': isSelected(item.id) }"
-                        @click="openPropertyDetails(item.id)">
+                        :class="{ 'is-selected-card': isSelected(item.id) }" @click="openPropertyDetails(item.id)">
 
                         <!-- Cover Photo or Clean Placeholder -->
                         <div class="property-cover-frame">
@@ -289,23 +301,13 @@ watch(() => route.query, loadListings);
                             </span>
 
                             <!-- Circular Top-Right Tile Select Button -->
-                            <button
-                                type="button"
-                                class="card-select-toggle-btn"
+                            <button type="button" class="card-select-toggle-btn"
                                 :class="{ 'is-checked': isSelected(item.id) }"
                                 :title="isSelected(item.id) ? 'Deselect property' : 'Select property'"
-                                @click.stop="toggleSelectListing(item)"
-                            >
-                                <svg
-                                    v-if="isSelected(item.id)"
-                                    class="card-select-check-svg"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="3"
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                >
+                                @click.stop="toggleSelectListing(item)">
+                                <svg v-if="isSelected(item.id)" class="card-select-check-svg" viewBox="0 0 24 24"
+                                    fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"
+                                    stroke-linejoin="round">
                                     <polyline points="20 6 9 17 4 12"></polyline>
                                 </svg>
                                 <span v-else class="card-select-ring"></span>
@@ -357,35 +359,24 @@ watch(() => route.query, loadListings);
             </template>
             <!-- Bottom-Right Capsule Pill: [ Compare | Enquiry ] -->
             <div v-if="selectedCount > 0" class="floating-selection-pill-group animate-fade-in">
-                <button
-                    type="button"
-                    class="floating-clear-pill-btn"
-                    title="Clear selection"
-                    @click="clearSelectedListings"
-                >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <button type="button" class="floating-clear-pill-btn" title="Clear selection"
+                    @click="clearSelectedListings">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.5">
                         <line x1="18" y1="6" x2="6" y2="18"></line>
                         <line x1="6" y1="6" x2="18" y2="18"></line>
                     </svg>
                 </button>
 
                 <div class="floating-joined-pill-bar">
-                    <button
-                        type="button"
-                        class="floating-joined-half-btn is-compare-half"
-                        :disabled="selectedCount < 2"
+                    <button type="button" class="floating-joined-half-btn is-compare-half" :disabled="selectedCount < 2"
                         :title="selectedCount < 2 ? 'Select at least 2 properties to compare' : 'Compare selected properties'"
-                        @click="goToComparePage"
-                    >
+                        @click="goToComparePage">
                         Compare ({{ Math.min(selectedCount, MAX_COMPARE_ITEMS) }})
                     </button>
 
-                    <button
-                        type="button"
-                        class="floating-joined-half-btn is-enquiry-half"
-                        title="Send enquiry for selected properties"
-                        @click="goToEnquiryPage"
-                    >
+                    <button type="button" class="floating-joined-half-btn is-enquiry-half"
+                        title="Send enquiry for selected properties" @click="goToEnquiryPage">
                         Enquiry ({{ selectedCount }})
                     </button>
                 </div>
@@ -394,5 +385,3 @@ watch(() => route.query, loadListings);
         </div>
     </div>
 </template>
-
-

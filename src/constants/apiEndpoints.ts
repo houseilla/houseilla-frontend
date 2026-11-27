@@ -15,6 +15,9 @@ export const API_ENDPOINTS = {
   PROPERTY_DETAILS_WAREHOUSE: `${API_BASE_URL}/advertisements/warehouse`,
   
   ADVERTISEMENT_IMAGES: (advertisementId: number) => `${API_BASE_URL}/advertisements/${advertisementId}/images`,
-  DELETE_ADVERTISEMENT_IMAGE: (fileId: number) => `${API_BASE_URL}/advertisements/images/${fileId}`
+  DELETE_ADVERTISEMENT_IMAGE: (fileId: number) => `${API_BASE_URL}/advertisements/images/${fileId}`,
+
+  ENQUIRIES: `${API_BASE_URL}/enquiries`
+
 
 };
