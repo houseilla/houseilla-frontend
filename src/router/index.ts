@@ -25,6 +25,11 @@ const router = createRouter({
       path: '/enquiry',
       name: 'enquiry',
       component: () => import('../views/EnquiryView.vue')
+    },
+    {
+      path: '/compare',
+      name: 'compare',
+      component: () => import('../views/CompareView.vue')
     }
 
   ]
