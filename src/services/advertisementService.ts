@@ -13,6 +13,22 @@ import type {
 import type { PropertySearchFilters } from '@/models/propertySearch';
 import type { PaginatedResponse } from '@/models/pagination';
 
+const normalizeAdvertisementPayload = (payload: any): Advertisement => {
+  if (payload && payload.advertisement) {
+    return {
+      ...payload.advertisement,
+      flatDetail: payload.flatDetail ?? null,
+      houseDetail: payload.houseDetail ?? null,
+      landDetail: payload.landDetail ?? null,
+      officeDetail: payload.officeDetail ?? null,
+      shopDetail: payload.shopDetail ?? null,
+      warehouseDetail: payload.warehouseDetail ?? null
+    };
+  }
+  return payload;
+};
+
+
 export const advertisementService = {
   async getAdvertisementsByAdvertiser(advertiserId: number): Promise<Advertisement[]> {
     const response = await apiClient.get<Advertisement[]>(
@@ -22,19 +38,25 @@ export const advertisementService = {
   },
   
   async searchAdvertisements(filters: PropertySearchFilters): Promise<PaginatedResponse<Advertisement>> {
-    const response = await apiClient.get<PaginatedResponse<Advertisement>>(
+    const response = await apiClient.get<PaginatedResponse<any>>(
       API_ENDPOINTS.BASE_ADVERTISEMENTS,
       { params: filters }
     );
-    return response.data;
+    return {
+      ...response.data,
+      content: Array.isArray(response.data.content)
+        ? response.data.content.map(normalizeAdvertisementPayload)
+        : []
+    };
   },
 
   async getAdvertisementById(advertisementId: number): Promise<Advertisement> {
-    const response = await apiClient.get<Advertisement>(
+    const response = await apiClient.get<any>(
       `${API_ENDPOINTS.BASE_ADVERTISEMENTS}/${advertisementId}`
     );
-    return response.data;
+    return normalizeAdvertisementPayload(response.data);
   },
+
 
   async saveAdvertisementListing(
     advertisementId: number | null,

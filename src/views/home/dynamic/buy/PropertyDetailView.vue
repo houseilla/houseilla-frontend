@@ -166,7 +166,10 @@ const loadPropertyDetails = async () => {
     try {
         const cached = selectedListings.value.find((item) => item.id === propertyId.value);
         const [ad, media] = await Promise.all([
-            cached ? Promise.resolve(cached) : advertisementService.getAdvertisementById(propertyId.value),
+            advertisementService.getAdvertisementById(propertyId.value).catch((err) => {
+                if (cached) return cached;
+                throw err;
+            }),
             advertisementService.getAdvertisementImages(propertyId.value).catch(() => [])
         ]);
         property.value = ad;
@@ -211,8 +214,8 @@ watch(() => route.params.id, loadPropertyDetails);
                             isLoading
                                 ? 'Loading Property...'
                                 : property
-                                  ? `${formatPropertyType(property.propertyType)} in ${property.areaName}`
-                                  : 'Property Details'
+                                    ? `${formatPropertyType(property.propertyType)} in ${property.areaName}`
+                                    : 'Property Details'
                         }}
                     </h1>
                     <p v-if="property" class="listings-subtitle-text">
@@ -222,8 +225,8 @@ watch(() => route.params.id, loadPropertyDetails);
                 </div>
 
                 <button type="button" @click="goBack" class="universal-back-arrow-btn" title="Back">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                        stroke-linecap="round" stroke-linejoin="round">
                         <line x1="19" y1="12" x2="5" y2="12"></line>
                         <polyline points="12 19 5 12 12 5"></polyline>
                     </svg>
@@ -248,14 +251,10 @@ watch(() => route.params.id, loadPropertyDetails);
 
                 <!-- Reusable Uncropped Image Slider Card -->
                 <div class="neomorphic-card-base" style="padding: 18px; border-radius: 16px;">
-                    <PropertyImageSlider
-                        :media="mediaList"
+                    <PropertyImageSlider :media="mediaList"
                         :alt-text="`${formatPropertyType(property.propertyType)} in ${property.areaName}`"
-                        height="420px"
-                        fit-mode="contain"
-                        :show-thumbnails="true"
-                        :placeholder-label="`No Photos for This ${formatPropertyType(property.propertyType)}`"
-                    />
+                        height="420px" fit-mode="contain" :show-thumbnails="true"
+                        :placeholder-label="`No Photos for This ${formatPropertyType(property.propertyType)}`" />
                 </div>
 
                 <!-- Price & Primary Action Bar -->
@@ -277,21 +276,20 @@ watch(() => route.params.id, loadPropertyDetails);
 
                         <div style="font-size: 13.5px; font-weight: 600; opacity: 0.72; margin-top: 4px;">
                             <span v-if="property.propertyNumber">#{{ property.propertyNumber }}, </span>
-                            {{ property.addressLine1 }}<span v-if="property.addressLine2">, {{ property.addressLine2 }}</span>,
+                            {{ property.addressLine1 }}<span v-if="property.addressLine2">, {{ property.addressLine2
+                                }}</span>,
                             {{ property.areaName }}<span v-if="property.district">, {{ property.district }}</span>
                             <span v-if="property.pincode"> - {{ property.pincode }}</span>
                         </div>
                     </div>
 
                     <div style="display: flex; flex-wrap: wrap; gap: 12px;">
-                        <button type="button"
-                            @click="toggleSelectListing(property)"
+                        <button type="button" @click="toggleSelectListing(property)"
                             style="height: 46px; padding: 0 20px; border-radius: 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; border: 1.5px solid var(--text-color); background: transparent; color: var(--text-color);">
                             {{ isSelected(property.id) ? '✓ Selected' : '+ Select' }}
                         </button>
 
-                        <button type="button"
-                            @click="enquireNow"
+                        <button type="button" @click="enquireNow"
                             style="height: 46px; padding: 0 24px; border-radius: 12px; font-size: 13.5px; font-weight: 800; cursor: pointer; border: none; background: var(--accent-color); color: #ffffff;">
                             Enquire Now
                         </button>
@@ -360,7 +358,8 @@ watch(() => route.params.id, loadPropertyDetails);
                         <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08);">
                             <div class="flat-field-top-label">District &amp; PIN</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
-                                {{ property.district || '—' }}<span v-if="property.pincode"> ({{ property.pincode }})</span>
+                                {{ property.district || '—' }}<span v-if="property.pincode"> ({{ property.pincode
+                                    }})</span>
                             </div>
                         </div>
 
