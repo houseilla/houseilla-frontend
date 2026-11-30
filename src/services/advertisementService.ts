@@ -2,6 +2,7 @@ import apiClient from './apiClient';
 import { API_ENDPOINTS } from '../constants/apiEndpoints';
 import type {
   Advertisement,
+  AdvertisementDetailDTO,
   LandDetail,
   FlatDetail,
   HouseDetail,
@@ -37,7 +38,7 @@ export const advertisementService = {
     return response.data;
   },
   
-  async searchAdvertisements(filters: PropertySearchFilters): Promise<PaginatedResponse<Advertisement>> {
+  async searchAdvertisements(filters: PropertySearchFilters): Promise<PaginatedResponse<AdvertisementDetailDTO>> {
     const response = await apiClient.get<PaginatedResponse<any>>(
       API_ENDPOINTS.BASE_ADVERTISEMENTS,
       { params: filters }
@@ -50,7 +51,7 @@ export const advertisementService = {
     };
   },
 
-  async getAdvertisementById(advertisementId: number): Promise<Advertisement> {
+  async getAdvertisementById(advertisementId: number): Promise<AdvertisementDetailDTO> {
     const response = await apiClient.get<any>(
       `${API_ENDPOINTS.BASE_ADVERTISEMENTS}/${advertisementId}`
     );

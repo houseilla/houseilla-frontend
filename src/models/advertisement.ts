@@ -77,7 +77,7 @@ export interface WarehouseDetail {
 export interface Advertisement {
   id: number;
   advertiserId: number;
-  propertyType: AdvertisementPropertyType; 
+  propertyType: AdvertisementPropertyType;
   purpose: AdvertisementPurpose;
   listingStatus: AdvertisementStatus;
   price: number;
@@ -91,14 +91,17 @@ export interface Advertisement {
   latitude?: number;
   longitude?: number;
   isPremium: number;
-  updateDate?: string; 
-  createDate?: string; 
+  updateDate?: string;
+  createDate?: string;
+}
 
-  // Hydrated property-type details returned by search & detail endpoints
+export interface AdvertisementDetailDTO extends Advertisement {
   flatDetail?: FlatDetail | null;
   houseDetail?: HouseDetail | null;
   landDetail?: LandDetail | null;
   officeDetail?: OfficeDetail | null;
   shopDetail?: ShopDetail | null;
   warehouseDetail?: WarehouseDetail | null;
+  coverImage?: AdvertisementImage | null;
+  advertiserName?: string | null;
 }

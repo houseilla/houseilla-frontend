@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { advertisementService } from '../../../../services/advertisementService';
-import type { Advertisement, AdvertisementImage } from '../../../../models/advertisement';
+import type { AdvertisementDetailDTO, AdvertisementImage } from '../../../../models/advertisement';
 import {
     AdvertisementPropertyType,
     AdvertisementPurpose
@@ -19,6 +19,7 @@ const {
     selectedIds,
     selectedCount,
     isSelected,
+    cacheLoadedListings,
     toggleSelectListing,
     clearSelectedListings
 } = usePropertySelection();
@@ -27,14 +28,13 @@ const PAGE_SIZE = 12;
 
 const isLoading = ref(true);
 const fetchError = ref('');
-const listings = ref<Advertisement[]>([]);
+const listings = ref<AdvertisementDetailDTO[]>([]);
 const coverImageMap = ref<Record<number, string>>({});
 
 // Pagination State (0-based for Spring Data, displayed 1-based to user)
 const currentPage = ref(0);
 const totalPages = ref(0);
 const totalElements = ref(0);
-
 // --- Parse URL Query Filters ---
 const selectedPurposes = computed<number[]>(() => {
     const raw = String(route.query.purposes ?? route.query.purpose ?? '').trim();
@@ -107,7 +107,6 @@ const visiblePageNumbers = computed<number[]>(() => {
     }
     return pages;
 });
-
 const loadListings = async () => {
     isLoading.value = true;
     fetchError.value = '';
@@ -116,8 +115,7 @@ const loadListings = async () => {
         sessionStorage.setItem('houseilla_last_listings_query', JSON.stringify(route.query));
     }
 
-
-   const pageFromUrl = route.query.page ? Math.max(0, Number(route.query.page) || 0) : 0;
+    const pageFromUrl = route.query.page ? Math.max(0, Number(route.query.page) || 0) : 0;
 
     try {
         const pageData = await advertisementService.searchAdvertisements({
@@ -141,25 +139,17 @@ const loadListings = async () => {
         });
 
         listings.value = pageData.content;
+        cacheLoadedListings(pageData.content);
         currentPage.value = pageData.number;
         totalPages.value = pageData.totalPages;
         totalElements.value = pageData.totalElements;
 
-        await Promise.all(
-            pageData.content.map(async (ad) => {
-                if (coverImageMap.value[ad.id]) return;
-                try {
-                    const media = await advertisementService.getAdvertisementImages(ad.id);
-                    const firstPhoto = media.find(m => !m.type?.startsWith('video/')) || media.at(0);
-                    if (firstPhoto) {
-                        const src = buildImageSrc(firstPhoto);
-                        if (src) coverImageMap.value[ad.id] = src;
-                    }
-                } catch {
-                    // Ignore missing media
-                }
-            })
-        );
+        for (const ad of pageData.content) {
+            if (ad.coverImage) {
+                const src = buildImageSrc(ad.coverImage);
+                if (src) coverImageMap.value[ad.id] = src;
+            }
+        }
     } catch (err) {
         console.error('Failed to search property listings:', err);
         fetchError.value = 'Unable to connect to the server to load properties.';
@@ -211,7 +201,6 @@ const openPropertyDetails = (propertyId: number) => {
 onMounted(loadListings);
 watch(() => route.query, loadListings);
 </script>
-
 <template>
     <div class="listings-page-shell">
         <div class="listings-inner-container">
@@ -329,13 +318,17 @@ watch(() => route.query, loadListings);
                                 <span v-if="item.pincode"> - {{ item.pincode }}</span>
                             </div>
 
+                            <div v-if="item.advertiserName" class="property-address-subline line-clamp-1"
+                                style="margin-top: 2px; font-weight: 700; opacity: 0.78;">
+                                Listed by {{ item.advertiserName }}
+                            </div>
+
                             <p class="property-desc-snippet">
                                 {{ item.description || 'Verified listing on HouseiLLA.' }}
                             </p>
                         </div>
                     </div>
                 </div>
-
                 <!-- Neomorphic Pagination Controls -->
                 <div v-if="totalPages > 1" class="pagination-bar-row shadow-clipping-safe-zone">
                     <button type="button" class="page-nav-btn" :disabled="currentPage === 0"
@@ -357,6 +350,7 @@ watch(() => route.query, loadListings);
                     </button>
                 </div>
             </template>
+
             <!-- Bottom-Right Capsule Pill: [ Compare | Enquiry ] -->
             <div v-if="selectedCount > 0" class="floating-selection-pill-group animate-fade-in">
                 <button type="button" class="floating-clear-pill-btn" title="Clear selection"

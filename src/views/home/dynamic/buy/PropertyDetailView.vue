@@ -1,26 +1,207 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { advertisementService } from '../../../../services/advertisementService';
-import type { Advertisement, AdvertisementImage } from '../../../../models/advertisement';
+import type { AdvertisementDetailDTO, AdvertisementImage } from '../../../../models/advertisement';
 import {
     AdvertisementPropertyType,
     AdvertisementPurpose
 } from '../../../../models/advertisementEnums';
 import { usePropertySelection } from '../../../../composables/usePropertySelection';
 import PropertyImageSlider from '../../../../components/PropertyImageSlider.vue';
+import UniversalMapModal from '../../../../components/map/UniversalMapModal.vue';
 
 const route = useRoute();
 const router = useRouter();
-const { selectedListings, isSelected, toggleSelectListing } = usePropertySelection();
+const { isSelected, toggleSelectListing, getCachedListingById } = usePropertySelection();
 
 const isLoading = ref(true);
 const loadError = ref('');
-const property = ref<Advertisement | null>(null);
+const property = ref<AdvertisementDetailDTO | null>(null);
 const mediaList = ref<AdvertisementImage[]>([]);
 
 const propertyId = computed<number>(() => Number(route.params.id) || 0);
 
+// --- Interactive Home Loan EMI Calculator State ---
+const downPaymentPercent = ref<number>(20);
+const interestRate = ref<number>(8.5);
+const loanTenureYears = ref<number>(20);
+
+const isForSale = computed<boolean>(
+    () => Number(property.value?.purpose) === AdvertisementPurpose.SALE
+);
+
+const emiBreakdown = computed(() => {
+    const price = Number(property.value?.price || 0);
+    if (!isForSale.value || price <= 0) {
+        return {
+            downPaymentAmount: 0,
+            loanPrincipal: 0,
+            monthlyEmi: 0,
+            totalInterest: 0,
+            totalPayable: 0
+        };
+    }
+
+    const dpPct = Math.min(Math.max(Number(downPaymentPercent.value) || 0, 0), 90);
+    const rate = Math.max(Number(interestRate.value) || 0, 0.1);
+    const years = Math.min(Math.max(Number(loanTenureYears.value) || 1, 1), 30);
+
+    const downPaymentAmount = Math.round((price * dpPct) / 100);
+    const loanPrincipal = Math.max(price - downPaymentAmount, 0);
+    const monthlyRate = rate / 12 / 100;
+    const months = years * 12;
+
+    if (loanPrincipal === 0) {
+        return {
+            downPaymentAmount,
+            loanPrincipal: 0,
+            monthlyEmi: 0,
+            totalInterest: 0,
+            totalPayable: 0
+        };
+    }
+
+    const factor = Math.pow(1 + monthlyRate, months);
+    const monthlyEmi = Math.round((loanPrincipal * monthlyRate * factor) / (factor - 1));
+    const totalPayable = monthlyEmi * months;
+    const totalInterest = Math.max(totalPayable - loanPrincipal, 0);
+
+    return {
+        downPaymentAmount,
+        loanPrincipal,
+        monthlyEmi,
+        totalInterest,
+        totalPayable
+    };
+});
+
+// --- Free Leaflet + OpenStreetMap + Photon Geocoding ---
+const DEFAULT_LAT = 22.5726;
+const DEFAULT_LNG = 88.3639;
+const resolvedCoords = ref<{ lat: number; lng: number }>({ lat: DEFAULT_LAT, lng: DEFAULT_LNG });
+const isFullMapOpen = ref(false);
+let inlineMap: L.Map | null = null;
+let inlineMarker: L.Marker | null = null;
+
+const westBengalBounds = L.latLngBounds(
+    L.latLng(21.3, 85.8),
+    L.latLng(27.4, 89.9)
+);
+
+const locationSearchText = computed<string>(() => {
+    const p = property.value;
+    if (!p) return 'Kolkata, West Bengal';
+    return [p.areaName, p.district, p.pincode, 'West Bengal, India'].filter(Boolean).join(', ');
+});
+const resolvePropertyCoordinates = async () => {
+    const p = property.value;
+    if (!p) return;
+
+    const lat = Number(p.latitude);
+    const lng = Number(p.longitude);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng) && lat !== 0 && lng !== 0) {
+        resolvedCoords.value = { lat, lng };
+        return;
+    }
+
+    const queries = [
+        [p.areaName, p.district, p.pincode, 'West Bengal'].filter(Boolean).join(', '),
+        p.pincode ? `${p.pincode}, West Bengal, India` : ''
+    ].filter(Boolean);
+
+    for (const q of queries) {
+        try {
+            const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${DEFAULT_LAT}&lon=${DEFAULT_LNG}&limit=1`;
+            const res = await fetch(url);
+            const data = await res.json();
+            const coords = data?.features?.at(0)?.geometry?.coordinates;
+            if (Array.isArray(coords) && coords.length === 2) {
+                resolvedCoords.value = {
+                    lat: parseFloat(Number(coords[1]).toFixed(6)),
+                    lng: parseFloat(Number(coords[0]).toFixed(6))
+                };
+                return;
+            }
+        } catch {
+            // Try next fallback query
+        }
+    }
+
+    resolvedCoords.value = { lat: DEFAULT_LAT, lng: DEFAULT_LNG };
+};
+
+const createHouseillaPinIcon = () =>
+    L.divIcon({
+        className: 'custom-houseilla-marker',
+        html: `
+          <svg xmlns="http://w3.org" viewBox="0 0 512 512" style="width: 32px; height: 32px; filter: drop-shadow(0px 3px 6px rgba(0,0,0,0.4));">
+            <path d="M256 32c-88.22 0-160 68.65-160 153 0 40.17 18.31 93.59 54.42 158.78 29 52.34 62.55 99.67 80 123.22a31.75 31.75 0 0 0 51.22 0c17.42-23.55 51-70.88 80-123.22 35.63-65.19 54.42-121.19 54.42-158.78 0-84.35-71.78-153-160-153zm0 224a64 64 0 1 1 64-64 64.07 64.07 0 0 1-64 64z" fill="#e63946" stroke="#ffffff" stroke-width="14" stroke-linejoin="round"/>
+            <circle cx="256" cy="192" r="44" fill="#ffffff" />
+          </svg>
+        `,
+        iconSize: [32, 32],
+        iconAnchor: [16, 32]
+    });
+
+const renderInlineLeafletMap = () => {
+    const container = document.getElementById('property-detail-leaflet-map');
+    if (!container) return;
+
+    const { lat, lng } = resolvedCoords.value;
+    const pinIcon = createHouseillaPinIcon();
+
+    if (inlineMap) {
+        inlineMap.setView([lat, lng], 14);
+        inlineMarker?.setLatLng([lat, lng]);
+        inlineMap.invalidateSize();
+        return;
+    }
+
+    inlineMap = L.map(container, {
+        center: [lat, lng],
+        zoom: 14,
+        minZoom: 7,
+        maxBounds: westBengalBounds,
+        maxBoundsViscosity: 1.0,
+        zoomControl: false,
+        scrollWheelZoom: false
+    });
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(inlineMap);
+
+    inlineMarker = L.marker([lat, lng], {
+        icon: pinIcon,
+        draggable: false
+    }).addTo(inlineMap);
+};
+
+const destroyInlineMap = () => {
+    if (inlineMap) {
+        inlineMap.remove();
+        inlineMap = null;
+        inlineMarker = null;
+    }
+};
+
+// --- Advertiser Initials (Privacy-Safe: Name only) ---
+const advertiserInitials = computed<string>(() => {
+    const name = (property.value?.advertiserName || 'H').trim();
+    const parts = name.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+        const first = parts[0]?.[0] || '';
+        const last = parts[parts.length - 1]?.[0] || '';
+        return `${first}${last}`.toUpperCase();
+    }
+    return name.slice(0, 2).toUpperCase();
+});
+
+// --- Formatters ---
 const formatPropertyType = (type: AdvertisementPropertyType): string => {
     switch (Number(type)) {
         case AdvertisementPropertyType.PRIVATE_LAND: return 'Private Land';
@@ -57,6 +238,17 @@ const formatIndianPrice = (price: number, purpose: AdvertisementPurpose): string
     return `₹${amount.toLocaleString('en-IN')}`;
 };
 
+const formatCompactRupees = (amount: number): string => {
+    const val = Number(amount || 0);
+    if (val >= 10000000) {
+        return `₹${(val / 10000000).toFixed(2).replace(/\.00$/, '')} Cr`;
+    }
+    if (val >= 100000) {
+        return `₹${(val / 100000).toFixed(2).replace(/\.00$/, '')} Lakh`;
+    }
+    return `₹${val.toLocaleString('en-IN')}`;
+};
+
 const formatDateLabel = (rawDate?: string): string => {
     if (!rawDate) return '—';
     const parsed = new Date(rawDate);
@@ -69,8 +261,7 @@ const formatDateLabel = (rawDate?: string): string => {
 };
 
 const formattedPostedDate = computed<string>(() => formatDateLabel(property.value?.createDate));
-
-// Dynamic property-type specifications from hydrated AdvertisementDetailDTO
+// Dynamic property-type specifications
 const propertySpecs = computed<Array<{ label: string; value: string }>>(() => {
     const ad = property.value;
     if (!ad) return [];
@@ -160,25 +351,31 @@ const loadPropertyDetails = async () => {
         return;
     }
 
+    destroyInlineMap();
     isLoading.value = true;
     loadError.value = '';
 
     try {
-        const cached = selectedListings.value.find((item) => item.id === propertyId.value);
+        const cachedAd = getCachedListingById(propertyId.value);
         const [ad, media] = await Promise.all([
-            advertisementService.getAdvertisementById(propertyId.value).catch((err) => {
-                if (cached) return cached;
-                throw err;
-            }),
+            cachedAd
+                ? Promise.resolve(cachedAd)
+                : advertisementService.getAdvertisementById(propertyId.value),
             advertisementService.getAdvertisementImages(propertyId.value).catch(() => [])
         ]);
+
         property.value = ad;
-        mediaList.value = media;
+        mediaList.value = media.length > 0 ? media : (ad.coverImage ? [ad.coverImage] : []);
+        await resolvePropertyCoordinates();
     } catch (err) {
         console.error('Failed to load property details:', err);
         loadError.value = 'Unable to load this property. It may have been removed.';
     } finally {
         isLoading.value = false;
+        if (property.value) {
+            await nextTick();
+            renderInlineLeafletMap();
+        }
     }
 };
 
@@ -199,6 +396,7 @@ const goBack = () => {
 };
 
 onMounted(loadPropertyDetails);
+onUnmounted(destroyInlineMap);
 watch(() => route.params.id, loadPropertyDetails);
 </script>
 
@@ -214,8 +412,8 @@ watch(() => route.params.id, loadPropertyDetails);
                             isLoading
                                 ? 'Loading Property...'
                                 : property
-                                    ? `${formatPropertyType(property.propertyType)} in ${property.areaName}`
-                                    : 'Property Details'
+                                  ? `${formatPropertyType(property.propertyType)} in ${property.areaName}`
+                                  : 'Property Details'
                         }}
                     </h1>
                     <p v-if="property" class="listings-subtitle-text">
@@ -225,8 +423,8 @@ watch(() => route.params.id, loadPropertyDetails);
                 </div>
 
                 <button type="button" @click="goBack" class="universal-back-arrow-btn" title="Back">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <line x1="19" y1="12" x2="5" y2="12"></line>
                         <polyline points="12 19 5 12 12 5"></polyline>
                     </svg>
@@ -249,15 +447,19 @@ watch(() => route.params.id, loadPropertyDetails);
             <!-- Main Property Content -->
             <div v-else class="vertical-stack-form animate-fade-in">
 
-                <!-- Reusable Uncropped Image Slider Card -->
+                <!-- 1. Reusable Uncropped Image Slider Card -->
                 <div class="neomorphic-card-base" style="padding: 18px; border-radius: 16px;">
-                    <PropertyImageSlider :media="mediaList"
+                    <PropertyImageSlider
+                        :media="mediaList"
                         :alt-text="`${formatPropertyType(property.propertyType)} in ${property.areaName}`"
-                        height="420px" fit-mode="contain" :show-thumbnails="true"
-                        :placeholder-label="`No Photos for This ${formatPropertyType(property.propertyType)}`" />
+                        height="420px"
+                        fit-mode="contain"
+                        :show-thumbnails="true"
+                        :placeholder-label="`No Photos for This ${formatPropertyType(property.propertyType)}`"
+                    />
                 </div>
 
-                <!-- Price & Primary Action Bar -->
+                <!-- 2. Price & Primary Action Bar -->
                 <div class="neomorphic-card-base"
                     style="padding: 24px; border-radius: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;">
                     <div>
@@ -276,26 +478,27 @@ watch(() => route.params.id, loadPropertyDetails);
 
                         <div style="font-size: 13.5px; font-weight: 600; opacity: 0.72; margin-top: 4px;">
                             <span v-if="property.propertyNumber">#{{ property.propertyNumber }}, </span>
-                            {{ property.addressLine1 }}<span v-if="property.addressLine2">, {{ property.addressLine2
-                                }}</span>,
+                            {{ property.addressLine1 }}<span v-if="property.addressLine2">, {{ property.addressLine2 }}</span>,
                             {{ property.areaName }}<span v-if="property.district">, {{ property.district }}</span>
                             <span v-if="property.pincode"> - {{ property.pincode }}</span>
                         </div>
                     </div>
 
                     <div style="display: flex; flex-wrap: wrap; gap: 12px;">
-                        <button type="button" @click="toggleSelectListing(property)"
+                        <button type="button"
+                            @click="toggleSelectListing(property)"
                             style="height: 46px; padding: 0 20px; border-radius: 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; border: 1.5px solid var(--text-color); background: transparent; color: var(--text-color);">
                             {{ isSelected(property.id) ? '✓ Selected' : '+ Select' }}
                         </button>
 
-                        <button type="button" @click="enquireNow"
+                        <button type="button"
+                            @click="enquireNow"
                             style="height: 46px; padding: 0 24px; border-radius: 12px; font-size: 13.5px; font-weight: 800; cursor: pointer; border: none; background: var(--accent-color); color: #ffffff;">
                             Enquire Now
                         </button>
                     </div>
                 </div>
-                <!-- Type-Specific Property Specifications Card -->
+                <!-- 3. Type-Specific Property Specifications Card -->
                 <div v-if="propertySpecs.length > 0" class="neomorphic-card-base"
                     style="padding: 24px; border-radius: 16px;">
                     <h2 style="font-size: 16px; font-weight: 800; margin-bottom: 14px;">
@@ -303,13 +506,12 @@ watch(() => route.params.id, loadPropertyDetails);
                     </h2>
                     <div class="tiles-three-col-grid">
                         <div v-for="spec in propertySpecs" :key="spec.label"
-                            style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08);">
+                            style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">{{ spec.label }}</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">{{ spec.value }}</div>
                         </div>
                     </div>
 
-                    <!-- Flat Amenities Chips -->
                     <div v-if="amenityTags.length > 0" style="margin-top: 16px;">
                         <div class="flat-field-top-label" style="margin-bottom: 8px;">Amenities</div>
                         <div style="display: flex; flex-wrap: wrap; gap: 8px;">
@@ -319,7 +521,6 @@ watch(() => route.params.id, loadPropertyDetails);
                         </div>
                     </div>
 
-                    <!-- Additional Land Notes -->
                     <div v-if="property.landDetail?.description" style="margin-top: 16px;">
                         <div class="flat-field-top-label">Land Highlights</div>
                         <p style="font-size: 13.5px; line-height: 1.55; opacity: 0.85; margin-top: 4px;">
@@ -328,49 +529,48 @@ watch(() => route.params.id, loadPropertyDetails);
                     </div>
                 </div>
 
-                <!-- Base Property Overview Grid -->
+                <!-- 4. Base Property Overview Grid -->
                 <div class="neomorphic-card-base" style="padding: 24px; border-radius: 16px;">
                     <h2 style="font-size: 16px; font-weight: 800; margin-bottom: 14px;">
                         Property Overview
                     </h2>
                     <div class="tiles-three-col-grid">
-                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08);">
+                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">Property Type</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
                                 {{ formatPropertyType(property.propertyType) }}
                             </div>
                         </div>
 
-                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08);">
+                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">Listing Purpose</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
                                 {{ formatPurposeLabel(property.purpose) }}
                             </div>
                         </div>
 
-                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08);">
+                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">Locality / Area</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
                                 {{ property.areaName || '—' }}
                             </div>
                         </div>
 
-                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08);">
+                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">District &amp; PIN</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
-                                {{ property.district || '—' }}<span v-if="property.pincode"> ({{ property.pincode
-                                    }})</span>
+                                {{ property.district || '—' }}<span v-if="property.pincode"> ({{ property.pincode }})</span>
                             </div>
                         </div>
 
-                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08);">
+                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">Property / Plot No.</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
                                 {{ property.propertyNumber || '—' }}
                             </div>
                         </div>
 
-                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08);">
+                        <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">Listed On</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
                                 {{ formattedPostedDate }}
@@ -379,7 +579,7 @@ watch(() => route.params.id, loadPropertyDetails);
                     </div>
                 </div>
 
-                <!-- Description Card -->
+                <!-- 5. Description Card -->
                 <div class="neomorphic-card-base" style="padding: 24px; border-radius: 16px;">
                     <h2 style="font-size: 16px; font-weight: 800; margin-bottom: 10px;">
                         About This Property
@@ -387,6 +587,135 @@ watch(() => route.params.id, loadPropertyDetails);
                     <p style="font-size: 14px; line-height: 1.65; opacity: 0.85; white-space: pre-line;">
                         {{ property.description || 'Verified listing on HouseiLLA.' }}
                     </p>
+                </div>
+                <!-- 6. Free OpenStreetMap + Leaflet Location Card -->
+                <div class="neomorphic-card-base" style="padding: 24px; border-radius: 16px;">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px;">
+                        <div>
+                            <h2 style="font-size: 16px; font-weight: 800; margin: 0;">
+                                Location &amp; Neighbourhood Map
+                            </h2>
+                            <p class="listings-subtitle-text" style="margin-top: 3px;">
+                                {{ locationSearchText }}
+                            </p>
+                        </div>
+
+                        <button type="button" @click="isFullMapOpen = true"
+                            class="filter-chip-pill" style="cursor: pointer; padding: 7px 14px; border: none;">
+                            Expand Full Map ↗
+                        </button>
+                    </div>
+
+                    <div id="property-detail-leaflet-map" class="houseilla-inline-map-frame"></div>
+                </div>
+
+                <UniversalMapModal
+                    :isOpen="isFullMapOpen"
+                    :latitude="resolvedCoords.lat"
+                    :longitude="resolvedCoords.lng"
+                    :readOnly="true"
+                    @close="isFullMapOpen = false"
+                />
+
+                <!-- 7. Interactive Home Loan EMI Calculator (Shown for Sale Properties) -->
+                <div v-if="isForSale" class="neomorphic-card-base" style="padding: 24px; border-radius: 16px;">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px;">
+                        <div>
+                            <h2 style="font-size: 16px; font-weight: 800; margin: 0;">
+                                Home Loan EMI Calculator
+                            </h2>
+                            <p class="listings-subtitle-text" style="margin-top: 3px;">
+                                Estimate monthly EMI based on {{ formatIndianPrice(property.price, property.purpose) }} asking price
+                            </p>
+                        </div>
+                        <span class="filter-chip-pill">
+                            Est. EMI: ₹{{ emiBreakdown.monthlyEmi.toLocaleString('en-IN') }} / mo
+                        </span>
+                    </div>
+
+                    <div class="tiles-three-col-grid" style="margin-bottom: 18px;">
+                        <div class="flat-form-field">
+                            <div class="flat-field-labeled-stack no-icon">
+                                <span class="flat-field-top-label">Down Payment ({{ downPaymentPercent }}%)</span>
+                                <input type="number" min="0" max="90" step="5"
+                                    v-model.number="downPaymentPercent" class="flat-raw-input" />
+                            </div>
+                        </div>
+
+                        <div class="flat-form-field">
+                            <div class="flat-field-labeled-stack no-icon">
+                                <span class="flat-field-top-label">Interest Rate (% p.a.)</span>
+                                <input type="number" min="1" max="20" step="0.1"
+                                    v-model.number="interestRate" class="flat-raw-input" />
+                            </div>
+                        </div>
+
+                        <div class="flat-form-field">
+                            <div class="flat-field-labeled-stack no-icon">
+                                <span class="flat-field-top-label">Loan Tenure (Years)</span>
+                                <input type="number" min="1" max="30" step="1"
+                                    v-model.number="loanTenureYears" class="flat-raw-input" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="tiles-four-col-grid">
+                        <div style="padding: 14px; border-radius: 12px; border: 1.5px solid var(--accent-color);">
+                            <div class="flat-field-top-label">Monthly EMI</div>
+                            <div style="font-size: 18px; font-weight: 800; color: var(--accent-color); margin-top: 4px;">
+                                ₹{{ emiBreakdown.monthlyEmi.toLocaleString('en-IN') }}
+                            </div>
+                        </div>
+
+                        <div style="padding: 14px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.16);">
+                            <div class="flat-field-top-label">Down Payment ({{ downPaymentPercent }}%)</div>
+                            <div style="font-size: 15px; font-weight: 800; margin-top: 4px;">
+                                {{ formatCompactRupees(emiBreakdown.downPaymentAmount) }}
+                            </div>
+                        </div>
+
+                        <div style="padding: 14px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.16);">
+                            <div class="flat-field-top-label">Loan Principal</div>
+                            <div style="font-size: 15px; font-weight: 800; margin-top: 4px;">
+                                {{ formatCompactRupees(emiBreakdown.loanPrincipal) }}
+                            </div>
+                        </div>
+
+                        <div style="padding: 14px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.16);">
+                            <div class="flat-field-top-label">Total Interest ({{ loanTenureYears }} yrs)</div>
+                            <div style="font-size: 15px; font-weight: 800; margin-top: 4px;">
+                                {{ formatCompactRupees(emiBreakdown.totalInterest) }}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 8. Privacy-Safe Advertiser Info Card (Zero phone/email shown) -->
+                <div class="neomorphic-card-base"
+                    style="padding: 24px; border-radius: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;">
+                    <div style="display: flex; align-items: center; gap: 14px;">
+                        <div class="tile-icon-avatar" style="width: 48px; height: 48px; border-radius: 50%; font-size: 16px; font-weight: 800;">
+                            {{ advertiserInitials }}
+                        </div>
+
+                        <div>
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <span style="font-size: 16px; font-weight: 800;">
+                                    {{ property.advertiserName || 'HouseiLLA Verified Advertiser' }}
+                                </span>
+                                <span class="filter-chip-pill">Verified Advertiser</span>
+                            </div>
+
+                            <p class="listings-subtitle-text" style="margin-top: 4px;">
+                                Contact details shared securely after OTP verification
+                            </p>
+                        </div>
+                    </div>
+
+                    <button type="button" @click="enquireNow"
+                        style="height: 44px; padding: 0 22px; border-radius: 12px; border: none; background: var(--accent-color); color: #ffffff; font-size: 13.5px; font-weight: 800; cursor: pointer;">
+                        Send OTP-Verified Enquiry
+                    </button>
                 </div>
 
             </div>

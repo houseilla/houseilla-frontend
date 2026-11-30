@@ -1191,3 +1191,20 @@ div.flat-textarea-container.is-invalid-textarea {
 [data-theme="dark"] .floating-clear-pill-btn {
   border-color: rgba(236, 240, 241, 0.3);
 }
+
+/* ==========================================================================
+   11. Shared Leaflet Map Pin & Inline Preview Frame
+   ========================================================================== */
+.custom-houseilla-marker {
+  background: none !important;
+  border: none !important;
+}
+
+.houseilla-inline-map-frame {
+  width: 100%;
+  height: 300px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1.5px solid rgba(128, 128, 128, 0.18);
+  z-index: 1;
+}

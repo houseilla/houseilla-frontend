@@ -50,12 +50,12 @@ const initializeFreeLeafletMap = () => {
     const redPinIcon = L.divIcon({
         className: 'custom-houseilla-marker',
         html: `
-          <svg xmlns="http://w3.org" viewBox="0 0 512 512" style="width: 32px; height: 32px; filter: drop-shadow(0px 3px 6px rgba(0,0,0,0.4));">
+          <svg xmlns="http://w3.org//2000/svg" viewBox="0 0 512 512" style="width: 32px; height: 32px; filter: drop-shadow(0px 3px 6px rgba(0,0,0,0.4));">
             <path d="M256 32c-88.22 0-160 68.65-160 153 0 40.17 18.31 93.59 54.42 158.78 29 52.34 62.55 99.67 80 123.22a31.75 31.75 0 0 0 51.22 0c17.42-23.55 51-70.88 80-123.22 35.63-65.19 54.42-121.19 54.42-158.78 0-84.35-71.78-153-160-153zm0 224a64 64 0 1 1 64-64 64.07 64.07 0 0 1-64 64z" fill="#e63946" stroke="#ffffff" stroke-width="14" stroke-linejoin="round"/>
             <circle cx="256" cy="192" r="44" fill="#ffffff" />
           </svg>
         `,
-        iconSize:[32,32],
+        iconSize: [32, 32],
         iconAnchor: [16, 32]
     });
 
@@ -101,7 +101,6 @@ const initializeFreeLeafletMap = () => {
         });
     }
 };
-
 const destroyMap = () => {
     if (mapInstance) {
         mapInstance.remove();
@@ -142,6 +141,9 @@ onUnmounted(() => {
     destroyMap();
 });
 
+
+//'https://photon.komoot.io/api/'
+
 const handleMapAddressSearchQuery = () => {
     showSuggestionsDropdown.value = false;
     const inputString = mapSearchQuery.value.trim();
@@ -159,24 +161,58 @@ const handleMapAddressSearchQuery = () => {
 
         try {
             const optimizedQuery = `${inputString}, West Bengal`;
-            const response = await axios.get('https://photon.komoot.io/api/', {
-                params: { q: optimizedQuery, limit: 10 },
+
+            // 1. Primary: Photon geocoder biased to Kolkata / West Bengal
+            const photonRes = await axios.get('https://photon.komoot.io/api/', {
+                params: {
+                    q: optimizedQuery,
+                    lat: DEFAULT_LAT,
+                    lon: DEFAULT_LNG,
+                    bbox: '85.8,21.3,89.9,27.4',
+                    limit: 8
+                },
                 signal: searchAbortController.signal
             });
 
-            const features = response.data?.features;
-            if (Array.isArray(features)) {
-                searchSuggestions.value = features.map((feature: any) => {
-                    const propsData = feature.properties || {};
+            const features = photonRes.data?.features;
+            let results: MapSuggestionItem[] = [];
+
+            if (Array.isArray(features) && features.length > 0) {
+                results = features.map((feature: any) => {
+                    const p = feature.properties || {};
                     return {
-                        label: [propsData.name, propsData.city || propsData.district, propsData.state || '']
+                        label: [p.name, p.locality || p.suburb, p.city || p.district, p.state]
                             .filter(Boolean)
                             .join(', '),
                         coordinates: feature.geometry.coordinates
                     };
                 });
-                showSuggestionsDropdown.value = (searchSuggestions.value?.length ?? 0) > 0;
             }
+
+            // 2. Fallback: Free Nominatim if Photon has 0 hits (handles alternate spellings like ajaynagar -> Ajoy Nagar)
+            if (results.length === 0) {
+                const nomRes = await axios.get('https://openstreetmap.org', {
+                    params: {
+                        q: `${inputString}, West Bengal, India`,
+                        format: 'json',
+                        addressdetails: 1,
+                        limit: 8,
+                        viewbox: '85.8,27.4,89.9,21.3',
+                        bounded: 1
+                    },
+                    signal: searchAbortController.signal
+                });
+
+                if (Array.isArray(nomRes.data)) {
+                    results = nomRes.data.map((item: any) => ({
+                        label: item.display_name,
+                        coordinates: [parseFloat(item.lon), parseFloat(item.lat)]
+                    }));
+                }
+            }
+
+            searchSuggestions.value = results;
+            showSuggestionsDropdown.value = results.length > 0;
         } catch (error: any) {
             if (!axios.isCancel(error)) {
                 console.error('Map address lookup failed:', error);
@@ -187,6 +223,7 @@ const handleMapAddressSearchQuery = () => {
         }
     }, 350);
 };
+
 
 const handleSelectSuggestionItem = (item: MapSuggestionItem) => {
     mapSearchQuery.value = item.label;
@@ -208,8 +245,6 @@ const handleConfirmSelection = () => {
     emit('confirm', { latitude: stagedLat.value, longitude: stagedLng.value });
 };
 </script>
-
-
 <template>
     <Teleport to="body">
         <div v-if="isOpen" class="fullscreen-map-popup-overlay">
@@ -251,8 +286,6 @@ const handleConfirmSelection = () => {
         </div>
     </Teleport>
 </template>
-
-
 <style scoped>
 .fullscreen-map-popup-overlay {
     position: fixed;
@@ -403,11 +436,6 @@ const handleConfirmSelection = () => {
     color: #ffffff;
 }
 
-:deep(.custom-houseilla-marker) {
-    background: none !important;
-    border: none !important;
-}
-
 @media (max-width: 640px) {
     .top-floating-hud-row {
         top: 12px;
@@ -437,5 +465,3 @@ const handleConfirmSelection = () => {
     }
 }
 </style>
-
-
