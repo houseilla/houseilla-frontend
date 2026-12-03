@@ -86,3 +86,35 @@ export const AdvertisementStatusLabels: Record<AdvertisementStatus, string> = {
 export function getAdvertisementStatusLabel(value: number): string {
   return AdvertisementStatusLabels[value as AdvertisementStatus] || 'UNKNOWN';
 }
+
+// 7. Advertisement Premium Status
+export enum AdvertisementPremiumStatus {
+  STANDARD = 0,
+  PREMIUM = 1
+}
+
+export const AdvertisementPremiumStatusLabels: Record<AdvertisementPremiumStatus, string> = {
+  [AdvertisementPremiumStatus.STANDARD]: 'Standard',
+  [AdvertisementPremiumStatus.PREMIUM]: 'Premium'
+};
+
+export function getAdvertisementPremiumLabel(value: number | string): string {
+  if (value === AdvertisementPremiumStatus.PREMIUM || value === 'PREMIUM') return 'Premium';
+  return 'Standard';
+}
+
+// 8. Advertisement Verification Status
+export enum AdvertisementVerificationStatus {
+  UNVERIFIED = 0,
+  VERIFIED = 1
+}
+
+export const AdvertisementVerificationStatusLabels: Record<AdvertisementVerificationStatus, string> = {
+  [AdvertisementVerificationStatus.UNVERIFIED]: 'Unverified',
+  [AdvertisementVerificationStatus.VERIFIED]: 'Verified'
+};
+
+export function getAdvertisementVerificationLabel(value: number | string): string {
+  if (value === AdvertisementVerificationStatus.VERIFIED || value === 'VERIFIED') return 'Verified';
+  return 'Unverified';
+}

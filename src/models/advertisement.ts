@@ -1,14 +1,20 @@
-import { AdvertisementPropertyType, AdvertisementPurpose, AdvertisementStatus } from './advertisementEnums';
+import {
+  AdvertisementPropertyType,
+  AdvertisementPurpose,
+  AdvertisementStatus,
+  AdvertisementPremiumStatus,
+  AdvertisementVerificationStatus
+} from './advertisementEnums';
 
 export interface Advertiser {
-  id: number;              
+  id: number;
   name: string;
   phone: string;
   email: string;
   address: string;
   location: string;
-  advertiserType: number;   
-  contractualStatus: number; 
+  advertiserType: number;
+  contractualStatus: number;
 }
 
 export interface AdvertisementImage {
@@ -90,7 +96,8 @@ export interface Advertisement {
   pincode?: string;
   latitude?: number;
   longitude?: number;
-  isPremium: number;
+  isPremium: AdvertisementPremiumStatus;
+  isVerified: AdvertisementVerificationStatus;
   updateDate?: string;
   createDate?: string;
 }

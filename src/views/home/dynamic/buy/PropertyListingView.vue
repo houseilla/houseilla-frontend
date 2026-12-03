@@ -5,7 +5,9 @@ import { advertisementService } from '../../../../services/advertisementService'
 import type { AdvertisementDetailDTO, AdvertisementImage } from '../../../../models/advertisement';
 import {
     AdvertisementPropertyType,
-    AdvertisementPurpose
+    AdvertisementPurpose,
+    AdvertisementPremiumStatus,
+    AdvertisementVerificationStatus
 } from '../../../../models/advertisementEnums';
 import {
     usePropertySelection,
@@ -35,7 +37,33 @@ const coverImageMap = ref<Record<number, string>>({});
 const currentPage = ref(0);
 const totalPages = ref(0);
 const totalElements = ref(0);
+
 // --- Parse URL Query Filters ---
+const isPremiumOnly = computed<boolean>(
+    () => String(route.query.isPremium || '').trim() === String(AdvertisementPremiumStatus.PREMIUM)
+);
+const isVerifiedOnly = computed<boolean>(
+    () => String(route.query.isVerified || '').trim() === String(AdvertisementVerificationStatus.VERIFIED)
+);
+
+const headerTitleText = computed<string>(() => {
+    if (isLoading.value) {
+        if (isPremiumOnly.value) return 'Searching Premium Portfolio...';
+        if (isVerifiedOnly.value) return 'Searching Verified Hub...';
+        return 'Searching Properties...';
+    }
+    if (isPremiumOnly.value && isVerifiedOnly.value) {
+        return `${totalElements.value} Premium & Verified Properties`;
+    }
+    if (isPremiumOnly.value) {
+        return `Premium Portfolio · ${totalElements.value} Properties`;
+    }
+    if (isVerifiedOnly.value) {
+        return `Verified Hub · ${totalElements.value} Properties`;
+    }
+    return `${totalElements.value} Properties Found`;
+});
+
 const selectedPurposes = computed<number[]>(() => {
     const raw = String(route.query.purposes ?? route.query.purpose ?? '').trim();
     if (!raw) return [];
@@ -107,6 +135,7 @@ const visiblePageNumbers = computed<number[]>(() => {
     }
     return pages;
 });
+
 const loadListings = async () => {
     isLoading.value = true;
     fetchError.value = '';
@@ -134,6 +163,8 @@ const loadListings = async () => {
             pincode: route.query.pincode ? String(route.query.pincode) : undefined,
             pincodes: route.query.pincodes ? String(route.query.pincodes) : undefined,
             q: route.query.q ? String(route.query.q) : undefined,
+            ...(isPremiumOnly.value ? { isPremium: AdvertisementPremiumStatus.PREMIUM } : {}),
+            ...(isVerifiedOnly.value ? { isVerified: AdvertisementVerificationStatus.VERIFIED } : {}),
             page: pageFromUrl,
             size: PAGE_SIZE
         });
@@ -209,7 +240,7 @@ watch(() => route.query, loadListings);
             <div class="universal-view-header-row">
                 <div>
                     <h1 class="universal-view-main-title">
-                        {{ isLoading ? 'Searching Properties...' : `${totalElements} Properties Found` }}
+                        {{ headerTitleText }}
                     </h1>
                     <p class="listings-subtitle-text">
                         <span v-if="!isLoading && totalPages > 0">
@@ -230,6 +261,12 @@ watch(() => route.query, loadListings);
 
             <!-- Active Filter Summary Pills -->
             <div class="active-filters-strip">
+                <span v-if="isPremiumOnly" class="filter-chip-pill">
+                    Premium Portfolio
+                </span>
+                <span v-if="isVerifiedOnly" class="filter-chip-pill">
+                    Verified Hub
+                </span>
                 <span v-for="p in selectedPurposes" :key="`purpose-${p}`" class="filter-chip-pill">
                     {{ formatPurposeLabel(p) }}
                 </span>
@@ -262,6 +299,7 @@ watch(() => route.query, loadListings);
                     <span class="btn-label-text">Back to Search Filters</span>
                 </button>
             </div>
+
             <!-- 4-Column Neomorphic Property Card Grid -->
             <template v-else>
                 <div class="tiles-four-col-grid">
@@ -285,7 +323,13 @@ watch(() => route.query, loadListings);
                             <span class="purpose-corner-badge">
                                 {{ formatPurposeLabel(item.purpose) }}
                             </span>
-                            <span v-if="item.isPremium === 1" class="premium-corner-badge">
+                            <span v-if="item.isVerified === AdvertisementVerificationStatus.VERIFIED"
+                                class="verified-corner-badge">
+                                Verified
+                            </span>
+                            <span v-if="item.isPremium === AdvertisementPremiumStatus.PREMIUM"
+                                class="premium-corner-badge"
+                                :class="{ 'has-verified-sibling': item.isVerified === AdvertisementVerificationStatus.VERIFIED }">
                                 Premium
                             </span>
 
@@ -329,6 +373,7 @@ watch(() => route.query, loadListings);
                         </div>
                     </div>
                 </div>
+
                 <!-- Neomorphic Pagination Controls -->
                 <div v-if="totalPages > 1" class="pagination-bar-row shadow-clipping-safe-zone">
                     <button type="button" class="page-nav-btn" :disabled="currentPage === 0"
@@ -375,7 +420,6 @@ watch(() => route.query, loadListings);
                     </button>
                 </div>
             </div>
-
         </div>
     </div>
 </template>

@@ -1192,6 +1192,24 @@ div.flat-textarea-container.is-invalid-textarea {
   border-color: rgba(236, 240, 241, 0.3);
 }
 
+.verified-corner-badge {
+  position: absolute;
+  top: 10px;
+  right: 46px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background-color: #2ecc71;
+  color: #ffffff;
+}
+
+.property-cover-frame .premium-corner-badge.has-verified-sibling {
+  top: 38px;
+  right: 46px;
+}
+
+
 /* ==========================================================================
    11. Shared Leaflet Map Pin & Inline Preview Frame
    ========================================================================== */

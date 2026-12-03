@@ -14,19 +14,49 @@ import type {
 import type { PropertySearchFilters } from '@/models/propertySearch';
 import type { PaginatedResponse } from '@/models/pagination';
 
-const normalizeAdvertisementPayload = (payload: any): Advertisement => {
+import {
+  AdvertisementPremiumStatus,
+  AdvertisementVerificationStatus
+} from '../models/advertisementEnums';
+
+const normalizePremiumStatus = (val: unknown): AdvertisementPremiumStatus => {
+  if (val === 1 || val === '1' || val === 'PREMIUM') {
+    return AdvertisementPremiumStatus.PREMIUM;
+  }
+  return AdvertisementPremiumStatus.STANDARD;
+};
+
+const normalizeVerificationStatus = (val: unknown): AdvertisementVerificationStatus => {
+  if (val === 1 || val === '1' || val === 'VERIFIED') {
+    return AdvertisementVerificationStatus.VERIFIED;
+  }
+  return AdvertisementVerificationStatus.UNVERIFIED;
+};
+
+const normalizeAdvertisementPayload = (payload: any): AdvertisementDetailDTO => {
+  const base = payload && payload.advertisement ? payload.advertisement : payload;
+  const normalizedBase = base
+    ? {
+        ...base,
+        isPremium: normalizePremiumStatus(base.isPremium),
+        isVerified: normalizeVerificationStatus(base.isVerified)
+      }
+    : base;
+
   if (payload && payload.advertisement) {
     return {
-      ...payload.advertisement,
+      ...normalizedBase,
       flatDetail: payload.flatDetail ?? null,
       houseDetail: payload.houseDetail ?? null,
       landDetail: payload.landDetail ?? null,
       officeDetail: payload.officeDetail ?? null,
       shopDetail: payload.shopDetail ?? null,
-      warehouseDetail: payload.warehouseDetail ?? null
+      warehouseDetail: payload.warehouseDetail ?? null,
+      coverImage: payload.coverImage ?? null,
+      advertiserName: payload.advertiserName ?? null
     };
   }
-  return payload;
+  return normalizedBase;
 };
 
 

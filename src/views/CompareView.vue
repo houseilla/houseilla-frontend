@@ -2,10 +2,12 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { advertisementService } from '../services/advertisementService';
-import type { Advertisement, AdvertisementImage } from '../models/advertisement';
+import type {AdvertisementDetailDTO, AdvertisementImage } from '../models/advertisement';
 import {
     AdvertisementPropertyType,
-    AdvertisementPurpose
+    AdvertisementPurpose,
+    AdvertisementPremiumStatus,
+    AdvertisementVerificationStatus
 } from '../models/advertisementEnums';
 import {
     usePropertySelection,
@@ -17,11 +19,10 @@ const router = useRouter();
 const { selectedListings, toggleSelectListing } = usePropertySelection();
 
 const isLoading = ref<boolean>(true);
-const compareList = ref<Advertisement[]>([]);
+const compareList = ref<AdvertisementDetailDTO[]>([]);
 const coverImageMap = ref<Record<number, string>>({});
 const showDifferencesOnly = ref<boolean>(false);
 
-// --- Parse up to MAX_COMPARE_ITEMS (4) IDs from URL (?ids=6,8,9,14) ---
 const targetIds = computed<number[]>(() => {
     const raw = String(route.query.ids || '').trim();
     if (!raw) return [];
@@ -35,13 +36,11 @@ const targetIds = computed<number[]>(() => {
     ).slice(0, MAX_COMPARE_ITEMS);
 });
 
-// Equal percentage width for each active property column (50% for 2, 33.33% for 3, 25% for 4)
 const propertyColWidth = computed<string>(() => {
     const count = Math.max(compareList.value.length, 1);
     return `calc((100% - 250px) / ${count})`;
 });
 
-// --- Formatters ---
 const formatPropertyType = (type: AdvertisementPropertyType): string => {
     switch (Number(type)) {
         case AdvertisementPropertyType.PRIVATE_LAND: return 'Private Land';
@@ -95,8 +94,7 @@ const buildImageSrc = (img: AdvertisementImage): string => {
     if (raw.startsWith('data:')) return raw;
     return `data:${img.type || 'image/jpeg'};base64,${raw}`;
 };
-// --- Smart Metric Extractors ---
-const getPrimaryAreaSqFt = (ad: Advertisement): number | null => {
+const getPrimaryAreaSqFt = (ad: AdvertisementDetailDTO): number | null => {
     const type = Number(ad.propertyType);
     if (type === AdvertisementPropertyType.FLAT && ad.flatDetail?.carpetArea) {
         return Number(ad.flatDetail.carpetArea);
@@ -123,15 +121,14 @@ const getPrimaryAreaSqFt = (ad: Advertisement): number | null => {
     return null;
 };
 
-const getRatePerSqFt = (ad: Advertisement): number | null => {
+const getRatePerSqFt = (ad: AdvertisementDetailDTO): number | null => {
     const area = getPrimaryAreaSqFt(ad);
     const price = Number(ad.price || 0);
     if (!area || area <= 0 || price <= 0) return null;
     return Math.round(price / area);
 };
 
-// Standard 80% LTV Home Loan @ 8.5% p.a. for 20 years (Sale listings only)
-const getEstimatedMonthlyEmi = (ad: Advertisement): number | null => {
+const getEstimatedMonthlyEmi = (ad: AdvertisementDetailDTO): number | null => {
     if (Number(ad.purpose) !== AdvertisementPurpose.SALE) return null;
     const price = Number(ad.price || 0);
     if (price <= 0) return null;
@@ -142,7 +139,6 @@ const getEstimatedMonthlyEmi = (ad: Advertisement): number | null => {
     return Math.round((principal * monthlyRate * factor) / (factor - 1));
 };
 
-// Only compare price/rate badges when all compared listings share the same transaction purpose
 const isSamePurposeGroup = computed<boolean>(() => {
     if (compareList.value.length < 2) return false;
     const purposes = new Set(compareList.value.map((ad) => Number(ad.purpose)));
@@ -152,8 +148,10 @@ const isSamePurposeGroup = computed<boolean>(() => {
 const lowestPriceId = computed<number | null>(() => {
     if (!isSamePurposeGroup.value) return null;
     const sorted = [...compareList.value].sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
-    if (sorted.length < 2 || Number(sorted[0]!.price) >= Number(sorted[1]!.price)) return null;
-    return sorted[0]!.id;
+    const first = sorted[0];
+    const second = sorted[1];
+    if (!first || !second || Number(first.price) >= Number(second.price)) return null;
+    return first.id;
 });
 
 const largestAreaId = computed<number | null>(() => {
@@ -162,7 +160,10 @@ const largestAreaId = computed<number | null>(() => {
         .filter((x): x is { id: number; area: number } => x.area !== null && x.area > 0);
     if (withArea.length < 2) return null;
     withArea.sort((a, b) => b.area - a.area);
-    return withArea[0]!.area > withArea[1]!.area ? withArea[0]!.id : null;
+    const first = withArea[0];
+    const second = withArea[1];
+    if (!first || !second) return null;
+    return first.area > second.area ? first.id : null;
 });
 
 const bestRateId = computed<number | null>(() => {
@@ -172,9 +173,11 @@ const bestRateId = computed<number | null>(() => {
         .filter((x): x is { id: number; rate: number } => x.rate !== null && x.rate > 0);
     if (withRate.length < 2) return null;
     withRate.sort((a, b) => a.rate - b.rate);
-    return withRate[0]!.rate < withRate[1]!.rate ? withRate[0]!.id : null;
+    const first = withRate[0];
+    const second = withRate[1];
+    if (!first || !second) return null;
+    return first.rate < second.rate ? first.id : null;
 });
-
 interface CompareRow {
     key: string;
     section: 'FINANCIAL' | 'OVERVIEW' | 'SPECS';
@@ -256,7 +259,14 @@ const allComparisonRows = computed<CompareRow[]>(() => {
             key: 'premium',
             section: 'OVERVIEW',
             label: 'Listing Tier',
-            values: list.map((ad) => (ad.isPremium === 1 ? 'Premium Verified' : 'Standard'))
+            values: list.map((ad) => {
+                const isPrem = ad.isPremium === AdvertisementPremiumStatus.PREMIUM;
+                const isVer = ad.isVerified === AdvertisementVerificationStatus.VERIFIED;
+                if (isPrem && isVer) return 'Premium & Verified';
+                if (isPrem) return 'Premium';
+                if (isVer) return 'Verified';
+                return 'Standard';
+            })
         },
         {
             key: 'listedOn',
@@ -350,13 +360,13 @@ const allComparisonRows = computed<CompareRow[]>(() => {
             })
         },
         {
-
             key: 'amenities',
             section: 'SPECS',
             label: 'Amenities',
             values: list.map((ad) => ad.flatDetail?.amenities?.trim() || '—')
         }
     ];
+
     return rows.filter((row) => {
         if (row.section === 'SPECS' && row.values.every((v) => v === '—')) {
             return false;
@@ -368,7 +378,7 @@ const allComparisonRows = computed<CompareRow[]>(() => {
         return true;
     });
 });
-// --- Data Loader & Navigation ---
+
 const loadCompareProperties = async () => {
     isLoading.value = true;
     try {
@@ -386,8 +396,9 @@ const loadCompareProperties = async () => {
                     }
                 })
             );
-            compareList.value = fetched.filter((ad): ad is Advertisement => ad !== null);
+            compareList.value = fetched.filter((ad): ad is AdvertisementDetailDTO => ad !== null);
         }
+
         await Promise.all(
             compareList.value.map(async (ad) => {
                 if (coverImageMap.value[ad.id]) return;
@@ -407,7 +418,8 @@ const loadCompareProperties = async () => {
         isLoading.value = false;
     }
 };
-const removePropertyColumn = (ad: Advertisement) => {
+
+const removePropertyColumn = (ad: AdvertisementDetailDTO) => {
     toggleSelectListing(ad);
     const remainingIds = compareList.value.filter((item) => item.id !== ad.id).map((item) => item.id);
     compareList.value = compareList.value.filter((item) => item.id !== ad.id);
@@ -416,6 +428,7 @@ const removePropertyColumn = (ad: Advertisement) => {
         query: remainingIds.length > 0 ? { ids: remainingIds.join(',') } : {}
     });
 };
+
 const addMoreProperties = () => {
     const savedQuery = sessionStorage.getItem('houseilla_last_listings_query');
     if (savedQuery) {
@@ -428,9 +441,11 @@ const addMoreProperties = () => {
     }
     router.push('/listings');
 };
+
 const enquireSingle = (adId: number) => {
     router.push({ path: '/enquiry', query: { ids: String(adId) } });
 };
+
 const enquireAllCompared = () => {
     if (compareList.value.length === 0) return;
     router.push({
@@ -447,7 +462,6 @@ const goBack = () => {
 };
 onMounted(loadCompareProperties);
 watch(() => route.query.ids, loadCompareProperties);
-
 </script>
 
 <template>
@@ -466,13 +480,11 @@ watch(() => route.query.ids, loadCompareProperties);
                 </div>
 
                 <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 10px;">
-                    <!-- Add Property Button on Top (when fewer than 4 selected) -->
                     <button v-if="compareList.length < MAX_COMPARE_ITEMS" type="button" @click="addMoreProperties"
                         class="compare-top-outline-btn">
                         + Add Property
                     </button>
 
-                    <!-- Differences Toggle -->
                     <label v-if="compareList.length >= 2" class="flat-radio-label-node"
                         :class="{ 'is-active-node': showDifferencesOnly }"
                         style="padding: 8px 14px; border-radius: 12px; border: 1.5px solid rgba(128,128,128,0.22);">
@@ -481,7 +493,6 @@ watch(() => route.query.ids, loadCompareProperties);
                         <span class="label-caption-string" style="font-size: 12.5px;">Differences Only</span>
                     </label>
 
-                    <!-- Batch Enquire All CTA -->
                     <button v-if="compareList.length > 0" type="button" @click="enquireAllCompared"
                         class="compare-top-primary-btn">
                         Enquire All ({{ compareList.length }})
@@ -514,7 +525,7 @@ watch(() => route.query.ids, loadCompareProperties);
                 </button>
             </div>
 
-            <!-- Fixed-250px First Column + Equal Percentage Property Columns -->
+                        <!-- Fixed-250px First Column + Equal Percentage Property Columns -->
             <div v-else class="neomorphic-card-base compare-scroll-container animate-fade-in">
                 <table class="compare-matrix-table">
                     <colgroup>
@@ -524,7 +535,6 @@ watch(() => route.query.ids, loadCompareProperties);
 
                     <thead>
                         <tr>
-                            <!-- Pinned 250px Top-Left Corner Cell -->
                             <th class="compare-sticky-col compare-corner-cell">
                                 <span class="flat-field-top-label">Property Overview</span>
                                 <p class="listings-subtitle-text"
@@ -534,11 +544,9 @@ watch(() => route.query.ids, loadCompareProperties);
                                 </p>
                             </th>
 
-                            <!-- Equal-Width Property Header Cards -->
                             <th v-for="ad in compareList" :key="`head-${ad.id}`" class="compare-prop-header-cell">
                                 <div class="compare-prop-card">
                                     <div>
-                                        <!-- Cover Frame reusing main.css classes -->
                                         <div class="property-cover-frame compare-card-media"
                                             @click="router.push(`/property/${ad.id}`)">
                                             <img v-if="coverImageMap[ad.id]" :src="coverImageMap[ad.id]"
@@ -555,7 +563,13 @@ watch(() => route.query.ids, loadCompareProperties);
                                             <span class="purpose-corner-badge">
                                                 {{ formatPurposeLabel(ad.purpose) }}
                                             </span>
-                                            <span v-if="ad.isPremium === 1" class="premium-corner-badge">
+                                            <span v-if="ad.isVerified === AdvertisementVerificationStatus.VERIFIED"
+                                                class="verified-corner-badge">
+                                                Verified
+                                            </span>
+                                            <span v-if="ad.isPremium === AdvertisementPremiumStatus.PREMIUM"
+                                                class="premium-corner-badge"
+                                                :class="{ 'has-verified-sibling': ad.isVerified === AdvertisementVerificationStatus.VERIFIED }">
                                                 Premium
                                             </span>
 
@@ -618,6 +632,7 @@ watch(() => route.query.ids, loadCompareProperties);
         </div>
     </div>
 </template>
+
 
 <style scoped>
 .compare-top-outline-btn {
@@ -778,7 +793,6 @@ watch(() => route.query.ids, loadCompareProperties);
 }
 
 @media (max-width: 768px) {
-
     .compare-first-col-track,
     .compare-sticky-col {
         width: 170px;
