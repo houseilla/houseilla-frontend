@@ -191,94 +191,14 @@ const allComparisonRows = computed<CompareRow[]>(() => {
     if (list.length === 0) return [];
 
     const rows: CompareRow[] = [
-        {
-            key: 'price',
-            section: 'FINANCIAL',
-            label: 'Asking Price',
-            values: list.map((ad) => formatIndianPrice(ad.price, ad.purpose)),
-            badges: list.map((ad) => (ad.id === lowestPriceId.value ? 'Lowest Price' : null))
-        },
-        {
-            key: 'effectiveArea',
-            section: 'FINANCIAL',
-            label: 'Primary Area',
-            values: list.map((ad) => {
-                const area = getPrimaryAreaSqFt(ad);
-                return area ? `${area.toLocaleString('en-IN')} sq.ft` : '—';
-            }),
-            badges: list.map((ad) => (ad.id === largestAreaId.value ? 'Largest Area' : null))
-        },
-        {
-            key: 'ratePerSqFt',
-            section: 'FINANCIAL',
-            label: 'Rate / sq.ft',
-            values: list.map((ad) => {
-                const rate = getRatePerSqFt(ad);
-                if (!rate) return '—';
-                const suffix = Number(ad.purpose) === AdvertisementPurpose.SALE ? '/ sq.ft' : '/ sq.ft / mo';
-                return `₹${rate.toLocaleString('en-IN')} ${suffix}`;
-            }),
-            badges: list.map((ad) => (ad.id === bestRateId.value ? 'Best Value' : null))
-        },
-        {
-            key: 'estEmi',
-            section: 'FINANCIAL',
-            label: 'Est. Monthly EMI (80% LTV)',
-            values: list.map((ad) => {
-                const emi = getEstimatedMonthlyEmi(ad);
-                return emi ? `₹${emi.toLocaleString('en-IN')} / mo` : 'N/A (Rent/Lease)';
-            })
-        },
-        {
-            key: 'purpose',
-            section: 'OVERVIEW',
-            label: 'Transaction Purpose',
-            values: list.map((ad) => formatPurposeLabel(ad.purpose))
-        },
-        {
-            key: 'type',
-            section: 'OVERVIEW',
-            label: 'Property Type',
-            values: list.map((ad) => formatPropertyType(ad.propertyType))
-        },
-        {
-            key: 'locality',
-            section: 'OVERVIEW',
-            label: 'Locality / Area',
-            values: list.map((ad) => ad.areaName || '—')
-        },
-        {
-            key: 'districtPin',
-            section: 'OVERVIEW',
-            label: 'District & PIN',
-            values: list.map((ad) =>
-                ad.district ? `${ad.district}${ad.pincode ? ` (${ad.pincode})` : ''}` : ad.pincode || '—'
-            )
-        },
-        {
-            key: 'premium',
-            section: 'OVERVIEW',
-            label: 'Listing Tier',
-            values: list.map((ad) => {
-                const isPrem = ad.isPremium === AdvertisementPremiumStatus.PREMIUM;
-                const isVer = ad.isVerified === AdvertisementVerificationStatus.VERIFIED;
-                if (isPrem && isVer) return 'Premium & Verified';
-                if (isPrem) return 'Premium';
-                if (isVer) return 'Verified';
-                return 'Standard';
-            })
-        },
-        {
-            key: 'listedOn',
-            section: 'OVERVIEW',
-            label: 'Listed On',
-            values: list.map((ad) => formatDateLabel(ad.createDate))
-        },
-        {
+                {
             key: 'flatConfig',
             section: 'SPECS',
             label: 'Configuration (BHK)',
-            values: list.map((ad) => ad.flatDetail?.flatType || '—')
+            values: list.map((ad) =>
+                ad.flatDetail?.flatType ||
+                (ad.houseDetail?.bedrooms != null ? `${ad.houseDetail.bedrooms} BHK` : '—')
+            )
         },
         {
             key: 'carpetArea',
@@ -299,6 +219,20 @@ const allComparisonRows = computed<CompareRow[]>(() => {
             })
         },
         {
+            key: 'landClass',
+            section: 'SPECS',
+            label: 'Land Type & Plot Features',
+            values: list.map((ad) => {
+                if (!ad.landDetail) return '—';
+                const parts = [
+                    ad.landDetail.landType || '',
+                    ad.landDetail.boundaryWall ? 'Boundary Wall' : '',
+                    ad.landDetail.cornerPlot ? 'Corner Plot' : ''
+                ].filter(Boolean);
+                return parts.join(' · ') || '—';
+            })
+        },
+        {
             key: 'floorInfo',
             section: 'SPECS',
             label: 'Floor / Total Floors',
@@ -308,7 +242,8 @@ const allComparisonRows = computed<CompareRow[]>(() => {
                 }
                 if (ad.houseDetail?.floors != null) return `${ad.houseDetail.floors} Floors`;
                 const commercialFloor = ad.officeDetail?.floorNo ?? ad.shopDetail?.floorNo;
-                return commercialFloor != null ? `Floor ${commercialFloor}` : '—';
+                if (commercialFloor != null) return commercialFloor === 0 ? 'Ground (0)' : `Floor ${commercialFloor}`;
+                return '—';
             })
         },
         {
@@ -327,36 +262,73 @@ const allComparisonRows = computed<CompareRow[]>(() => {
             section: 'SPECS',
             label: 'Parking Slots',
             values: list.map((ad) => {
-                const slots = ad.flatDetail?.parkings ?? ad.houseDetail?.noOfParking;
+                const slots = ad.flatDetail?.parkings ?? ad.houseDetail?.noOfParking ?? ad.officeDetail?.parkings;
                 return slots != null ? `${slots} Slot${slots === 1 ? '' : 's'}` : '—';
             })
         },
         {
-            key: 'roadInfo',
+            key: 'facingRoad',
             section: 'SPECS',
-            label: 'Road Facing & Width',
+            label: 'Facing & Road Access',
             values: list.map((ad) => {
-                if (!ad.houseDetail) return '—';
-                const facing = ad.houseDetail.roadFacing || '';
-                const width = ad.houseDetail.roadWidth ? `${ad.houseDetail.roadWidth} ft` : '';
-                return [facing, width].filter(Boolean).join(' · ') || '—';
+                if (ad.flatDetail?.facing) return `${ad.flatDetail.facing} Facing`;
+                if (ad.houseDetail) {
+                    return [ad.houseDetail.roadFacing, ad.houseDetail.roadWidth ? `${ad.houseDetail.roadWidth} ft` : ''].filter(Boolean).join(' · ') || '—';
+                }
+                if (ad.landDetail) {
+                    return [ad.landDetail.roadFacing, ad.landDetail.roadWidth ? `${ad.landDetail.roadWidth} ft` : ''].filter(Boolean).join(' · ') || '—';
+                }
+                if (ad.shopDetail?.mainRoadFacing != null) {
+                    return ad.shopDetail.mainRoadFacing ? 'Main Road Facing' : 'Inner Road';
+                }
+                return '—';
             })
         },
         {
             key: 'furnishing',
             section: 'SPECS',
             label: 'Furnishing Status',
-            values: list.map((ad) => ad.officeDetail?.furnishedType || '—')
+            values: list.map((ad) =>
+                ad.flatDetail?.furnishingStatus ||
+                ad.houseDetail?.furnishingStatus ||
+                ad.officeDetail?.furnishedType ||
+                '—'
+            )
+        },
+        {
+            key: 'commercialSpecs',
+            section: 'SPECS',
+            label: 'Commercial / Warehouse Specs',
+            values: list.map((ad) => {
+                if (ad.officeDetail) {
+                    return [
+                        ad.officeDetail.cabins != null ? `${ad.officeDetail.cabins} Cabins` : '',
+                        ad.officeDetail.workstations != null ? `${ad.officeDetail.workstations} Seats` : '',
+                        ad.officeDetail.washroomAvailable ? 'Washroom' : ''
+                    ].filter(Boolean).join(' · ') || '—';
+                }
+                if (ad.warehouseDetail) {
+                    return [
+                        ad.warehouseDetail.roofType || '',
+                        ad.warehouseDetail.ceilingHeight ? `${ad.warehouseDetail.ceilingHeight} ft height` : '',
+                        ad.warehouseDetail.loadingDock ? 'Loading Dock' : ''
+                    ].filter(Boolean).join(' · ') || '—';
+                }
+                return '—';
+            })
         },
         {
             key: 'agePossession',
             section: 'SPECS',
             label: 'Age / Possession',
             values: list.map((ad) => {
-                if (!ad.flatDetail) return '—';
-                const age = ad.flatDetail.propertyAge != null ? `${ad.flatDetail.propertyAge} yrs old` : '';
-                const poss = ad.flatDetail.possessionBy ? `By ${formatDateLabel(ad.flatDetail.possessionBy)}` : '';
-                return [age, poss].filter(Boolean).join(' · ') || '—';
+                if (ad.flatDetail) {
+                    const age = ad.flatDetail.propertyAge != null ? `${ad.flatDetail.propertyAge} yrs old` : '';
+                    const poss = ad.flatDetail.possessionBy ? `By ${formatDateLabel(ad.flatDetail.possessionBy)}` : '';
+                    return [age, poss].filter(Boolean).join(' · ') || '—';
+                }
+                if (ad.houseDetail?.propertyAge != null) return `${ad.houseDetail.propertyAge} yrs old`;
+                return '—';
             })
         },
         {
@@ -365,6 +337,7 @@ const allComparisonRows = computed<CompareRow[]>(() => {
             label: 'Amenities',
             values: list.map((ad) => ad.flatDetail?.amenities?.trim() || '—')
         }
+
     ];
 
     return rows.filter((row) => {
@@ -416,7 +389,7 @@ const loadCompareProperties = async () => {
         );
     } finally {
         isLoading.value = false;
-    }
+    } 
 };
 
 const removePropertyColumn = (ad: AdvertisementDetailDTO) => {

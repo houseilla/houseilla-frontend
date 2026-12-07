@@ -272,6 +272,10 @@ const propertySpecs = computed<Array<{ label: string; value: string }>>(() => {
         return [
             { label: 'Configuration', value: d.flatType || '—' },
             { label: 'Carpet Area', value: d.carpetArea ? `${d.carpetArea.toLocaleString('en-IN')} sq.ft` : '—' },
+            { label: 'Bathrooms', value: d.bathrooms != null ? String(d.bathrooms) : '—' },
+            { label: 'Balconies', value: d.balconies != null ? String(d.balconies) : '—' },
+            { label: 'Furnishing Status', value: d.furnishingStatus || '—' },
+            { label: 'Entrance Facing', value: d.facing || '—' },
             {
                 label: 'Floor & Building',
                 value: `${d.floorNumber != null ? `Floor ${d.floorNumber}` : '—'}${d.buildingRising ? ` (${d.buildingRising})` : ''}`
@@ -287,12 +291,16 @@ const propertySpecs = computed<Array<{ label: string; value: string }>>(() => {
     if (type === AdvertisementPropertyType.HOUSE && ad.houseDetail) {
         const d = ad.houseDetail;
         return [
+            { label: 'Bedrooms', value: d.bedrooms != null ? `${d.bedrooms} BHK` : '—' },
+            { label: 'Bathrooms', value: d.bathrooms != null ? String(d.bathrooms) : '—' },
             { label: 'Land Area', value: d.landArea ? `${d.landArea.toLocaleString('en-IN')} sq.ft` : '—' },
             { label: 'Carpet Area', value: d.carpetArea ? `${d.carpetArea.toLocaleString('en-IN')} sq.ft` : '—' },
             { label: 'Total Floors', value: d.floors != null ? String(d.floors) : '—' },
+            { label: 'Furnishing Status', value: d.furnishingStatus || '—' },
             { label: 'Parking Slots', value: String(d.noOfParking ?? 0) },
             { label: 'Road Facing', value: d.roadFacing || '—' },
-            { label: 'Road Width', value: d.roadWidth ? `${d.roadWidth} ft` : '—' }
+            { label: 'Road Width', value: d.roadWidth ? `${d.roadWidth} ft` : '—' },
+            { label: 'Property Age', value: d.propertyAge != null ? `${d.propertyAge} yrs` : '—' }
         ];
     }
 
@@ -301,11 +309,14 @@ const propertySpecs = computed<Array<{ label: string; value: string }>>(() => {
             type === AdvertisementPropertyType.COMMERCIAL_LAND) &&
         ad.landDetail
     ) {
+        const d = ad.landDetail;
         return [
-            {
-                label: 'Total Land Area',
-                value: ad.landDetail.landArea ? `${ad.landDetail.landArea.toLocaleString('en-IN')} sq.ft` : '—'
-            }
+            { label: 'Total Land Area', value: d.landArea ? `${d.landArea.toLocaleString('en-IN')} sq.ft` : '—' },
+            { label: 'Land Classification', value: d.landType || '—' },
+            { label: 'Road Facing', value: d.roadFacing || '—' },
+            { label: 'Road Width', value: d.roadWidth ? `${d.roadWidth} ft` : '—' },
+            { label: 'Boundary Wall', value: d.boundaryWall == null ? '—' : d.boundaryWall ? 'Yes' : 'No' },
+            { label: 'Corner Plot', value: d.cornerPlot == null ? '—' : d.cornerPlot ? 'Yes' : 'No' }
         ];
     }
 
@@ -314,7 +325,12 @@ const propertySpecs = computed<Array<{ label: string; value: string }>>(() => {
         return [
             { label: 'Office Area', value: d.area ? `${d.area.toLocaleString('en-IN')} sq.ft` : '—' },
             { label: 'Floor Number', value: d.floorNo != null ? String(d.floorNo) : '—' },
-            { label: 'Furnishing Status', value: d.furnishedType || '—' }
+            { label: 'Furnishing Status', value: d.furnishedType || '—' },
+            { label: 'Private Cabins', value: d.cabins != null ? String(d.cabins) : '—' },
+            { label: 'Workstations', value: d.workstations != null ? String(d.workstations) : '—' },
+            { label: 'Private Washroom', value: d.washroomAvailable == null ? '—' : d.washroomAvailable ? 'Yes' : 'No' },
+            { label: 'Dry Pantry', value: d.pantryAvailable == null ? '—' : d.pantryAvailable ? 'Yes' : 'No' },
+            { label: 'Parking Slots', value: d.parkings != null ? String(d.parkings) : '—' }
         ];
     }
 
@@ -322,21 +338,28 @@ const propertySpecs = computed<Array<{ label: string; value: string }>>(() => {
         const d = ad.shopDetail;
         return [
             { label: 'Shop Area', value: d.area ? `${d.area.toLocaleString('en-IN')} sq.ft` : '—' },
-            { label: 'Floor Number', value: d.floorNo != null ? String(d.floorNo) : '—' }
+            { label: 'Floor Number', value: d.floorNo != null ? (d.floorNo === 0 ? 'Ground (0)' : `Floor ${d.floorNo}`) : '—' },
+            { label: 'Main Road Facing', value: d.mainRoadFacing == null ? '—' : d.mainRoadFacing ? 'Yes' : 'No' },
+            { label: 'Frontage Width', value: d.frontageWidth ? `${d.frontageWidth} ft` : '—' },
+            { label: 'Washroom', value: d.washroomAvailable == null ? '—' : d.washroomAvailable ? 'Yes' : 'No' }
         ];
     }
 
     if (type === AdvertisementPropertyType.WAREHOUSE && ad.warehouseDetail) {
+        const d = ad.warehouseDetail;
         return [
-            {
-                label: 'Warehouse Area',
-                value: ad.warehouseDetail.area ? `${ad.warehouseDetail.area.toLocaleString('en-IN')} sq.ft` : '—'
-            }
+            { label: 'Warehouse Area', value: d.area ? `${d.area.toLocaleString('en-IN')} sq.ft` : '—' },
+            { label: 'Roof / Structure', value: d.roofType || '—' },
+            { label: 'Ceiling Height', value: d.ceilingHeight ? `${d.ceilingHeight} ft` : '—' },
+            { label: 'Loading Dock', value: d.loadingDock == null ? '—' : d.loadingDock ? 'Available' : 'No' },
+            { label: '3-Phase Power', value: d.threePhasePower == null ? '—' : d.threePhasePower ? 'Available' : 'No' },
+            { label: 'Upgradeable / Expandable', value: d.upgradeable == null ? '—' : d.upgradeable ? 'Yes' : 'No' }
         ];
     }
 
     return [];
 });
+
 
 const amenityTags = computed<string[]>(() => {
     const raw = property.value?.flatDetail?.amenities || '';

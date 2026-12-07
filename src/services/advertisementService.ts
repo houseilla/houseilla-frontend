@@ -71,7 +71,12 @@ export const advertisementService = {
   async searchAdvertisements(filters: PropertySearchFilters): Promise<PaginatedResponse<AdvertisementDetailDTO>> {
     const response = await apiClient.get<PaginatedResponse<any>>(
       API_ENDPOINTS.BASE_ADVERTISEMENTS,
-      { params: filters }
+      {
+        params: filters,
+        paramsSerializer: {
+          indexes: null // Serializes arrays as ?types=0&types=2 instead of ?types[]=0
+        }
+      }
     );
     return {
       ...response.data,
@@ -80,6 +85,7 @@ export const advertisementService = {
         : []
     };
   },
+
 
   async getAdvertisementById(advertisementId: number): Promise<AdvertisementDetailDTO> {
     const response = await apiClient.get<any>(

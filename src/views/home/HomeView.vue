@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 // Import Static Sub-View Shell Components
 import AboutView from './static/AboutView.vue'
@@ -13,14 +14,29 @@ import SellPropertyView from './dynamic/SellPropertyView.vue'
 import PremiumPortfolioView from './dynamic/PremiumPortfolioView.vue'
 import VerifiedHubView from './dynamic/VerifiedHubView.vue'
 
+type ViewState = 'home' | 'about' | 'services' | 'contact' | 'blog' | 'buy' | 'sell' | 'premium' | 'verified'
+
+const route = useRoute()
+
+const resolveInitialView = (): ViewState => {
+    const v = String(route.query.view || '').trim() as ViewState
+    const allowed: ViewState[] = ['home', 'about', 'services', 'contact', 'blog', 'buy', 'sell', 'premium', 'verified']
+    return allowed.includes(v) ? v : 'home'
+}
+
 // Navigation Engine Router State Matrix (9 active views)
-const currentViewState = ref<'home' | 'about' | 'services' | 'contact'
+const currentViewState = ref<ViewState>(resolveInitialView())
 
-    | 'blog' | 'buy' | 'sell' | 'premium' | 'verified'>('home')
+watch(() => route.query.view, () => {
+    if (route.query.view) {
+        currentViewState.value = resolveInitialView()
+    }
+})
 
-const setViewState = (state: typeof currentViewState.value) => {
+const setViewState = (state: ViewState) => {
     currentViewState.value = state
 }
+
 
 const getPageTitle = () => {
     switch (currentViewState.value) {

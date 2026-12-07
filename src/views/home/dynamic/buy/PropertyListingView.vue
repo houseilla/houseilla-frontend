@@ -5,6 +5,7 @@ import { advertisementService } from '../../../../services/advertisementService'
 import type { AdvertisementDetailDTO, AdvertisementImage } from '../../../../models/advertisement';
 import {
     AdvertisementPropertyType,
+    AdvertisementPropertyTypeLabels,
     AdvertisementPurpose,
     AdvertisementPremiumStatus,
     AdvertisementVerificationStatus
@@ -13,6 +14,7 @@ import {
     usePropertySelection,
     MAX_COMPARE_ITEMS
 } from '../../../../composables/usePropertySelection';
+import { usePropertySearch } from '../../../../composables/usePropertySearch';
 
 const route = useRoute();
 const router = useRouter();
@@ -26,6 +28,12 @@ const {
     clearSelectedListings
 } = usePropertySelection();
 
+const {
+    searchQuery,
+    syncFromRoute,
+    buildApiParamsFromRoute
+} = usePropertySearch();
+
 const PAGE_SIZE = 12;
 
 const isLoading = ref(true);
@@ -33,12 +41,10 @@ const fetchError = ref('');
 const listings = ref<AdvertisementDetailDTO[]>([]);
 const coverImageMap = ref<Record<number, string>>({});
 
-// Pagination State (0-based for Spring Data, displayed 1-based to user)
 const currentPage = ref(0);
 const totalPages = ref(0);
 const totalElements = ref(0);
 
-// --- Parse URL Query Filters ---
 const isPremiumOnly = computed<boolean>(
     () => String(route.query.isPremium || '').trim() === String(AdvertisementPremiumStatus.PREMIUM)
 );
@@ -47,50 +53,15 @@ const isVerifiedOnly = computed<boolean>(
 );
 
 const headerTitleText = computed<string>(() => {
-    if (isLoading.value) {
-        if (isPremiumOnly.value) return 'Searching Premium Portfolio...';
-        if (isVerifiedOnly.value) return 'Searching Verified Hub...';
-        return 'Searching Properties...';
-    }
-    if (isPremiumOnly.value && isVerifiedOnly.value) {
-        return `${totalElements.value} Premium & Verified Properties`;
-    }
-    if (isPremiumOnly.value) {
-        return `Premium Portfolio · ${totalElements.value} Properties`;
-    }
-    if (isVerifiedOnly.value) {
-        return `Verified Hub · ${totalElements.value} Properties`;
-    }
+    if (isLoading.value) return 'Searching Properties...';
+    if (isPremiumOnly.value && isVerifiedOnly.value) return `${totalElements.value} Premium & Verified Properties`;
+    if (isPremiumOnly.value) return `Premium Portfolio · ${totalElements.value} Properties`;
+    if (isVerifiedOnly.value) return `Verified Hub · ${totalElements.value} Properties`;
     return `${totalElements.value} Properties Found`;
 });
 
-const selectedPurposes = computed<number[]>(() => {
-    const raw = String(route.query.purposes ?? route.query.purpose ?? '').trim();
-    if (!raw) return [];
-    return raw.split(',').map(Number).filter(n => !Number.isNaN(n));
-});
-
-const selectedTypes = computed<number[]>(() => {
-    const raw = String(route.query.types || '').trim();
-    if (!raw) return [];
-    return raw.split(',').map(Number).filter(n => !Number.isNaN(n));
-});
-
-const exactPincode = computed<string>(() => String(route.query.pincode || '').trim());
-const locationTextQuery = computed<string>(() => String(route.query.q || '').trim());
-
-// --- Display Helpers ---
 const formatPropertyType = (type: AdvertisementPropertyType): string => {
-    switch (Number(type)) {
-        case AdvertisementPropertyType.PRIVATE_LAND: return 'Private Land';
-        case AdvertisementPropertyType.FLAT: return 'Flat';
-        case AdvertisementPropertyType.HOUSE: return 'House';
-        case AdvertisementPropertyType.OFFICE: return 'Office';
-        case AdvertisementPropertyType.SHOP: return 'Shop';
-        case AdvertisementPropertyType.COMMERCIAL_LAND: return 'Commercial Land';
-        case AdvertisementPropertyType.WAREHOUSE: return 'Warehouse';
-        default: return 'Property';
-    }
+    return AdvertisementPropertyTypeLabels[Number(type) as AdvertisementPropertyType] || 'Property';
 };
 
 const formatPurposeLabel = (purpose: AdvertisementPurpose): string => {
@@ -101,19 +72,16 @@ const formatPurposeLabel = (purpose: AdvertisementPurpose): string => {
         default: return '';
     }
 };
+const formatCompactRupees = (val: number): string => {
+    const amount = Number(val || 0);
+    if (amount >= 10000000) return `₹${(amount / 10000000).toFixed(2).replace(/\.00$/, '')} Cr`;
+    if (amount >= 100000) return `₹${(amount / 100000).toFixed(2).replace(/\.00$/, '')} Lakh`;
+    return `₹${amount.toLocaleString('en-IN')}`;
+};
 
 const formatIndianPrice = (price: number, purpose: AdvertisementPurpose): string => {
-    const amount = Number(price || 0);
-    if (Number(purpose) !== AdvertisementPurpose.SALE) {
-        return `₹${amount.toLocaleString('en-IN')} / mo`;
-    }
-    if (amount >= 10000000) {
-        return `₹${(amount / 10000000).toFixed(2).replace(/\.00$/, '')} Cr`;
-    }
-    if (amount >= 100000) {
-        return `₹${(amount / 100000).toFixed(2).replace(/\.00$/, '')} Lakh`;
-    }
-    return `₹${amount.toLocaleString('en-IN')}`;
+    const formatted = formatCompactRupees(price);
+    return Number(purpose) !== AdvertisementPurpose.SALE ? `${formatted} / mo` : formatted;
 };
 
 const buildImageSrc = (img: AdvertisementImage): string => {
@@ -130,13 +98,12 @@ const visiblePageNumbers = computed<number[]>(() => {
     const start = Math.max(1, current - 2);
     const end = Math.min(total, current + 2);
     const pages: number[] = [];
-    for (let p = start; p <= end; p++) {
-        pages.push(p);
-    }
+    for (let p = start; p <= end; p++) pages.push(p);
     return pages;
 });
 
 const loadListings = async () => {
+    syncFromRoute();
     isLoading.value = true;
     fetchError.value = '';
 
@@ -144,31 +111,9 @@ const loadListings = async () => {
         sessionStorage.setItem('houseilla_last_listings_query', JSON.stringify(route.query));
     }
 
-    const pageFromUrl = route.query.page ? Math.max(0, Number(route.query.page) || 0) : 0;
-
     try {
-        const pageData = await advertisementService.searchAdvertisements({
-            purpose: route.query.purpose ? String(route.query.purpose) : undefined,
-            ...(route.query.purposes ? { purposes: String(route.query.purposes) } : {}),
-            types: route.query.types ? String(route.query.types) : undefined,
-            budget: route.query.budget ? String(route.query.budget) : undefined,
-            ...(route.query.minBudget ? { minBudget: String(route.query.minBudget) } : {}),
-            ...(route.query.maxBudget ? { maxBudget: String(route.query.maxBudget) } : {}),
-            ...(route.query.saleMin ? { saleMin: String(route.query.saleMin) } : {}),
-            ...(route.query.saleMax ? { saleMax: String(route.query.saleMax) } : {}),
-            ...(route.query.rentMin ? { rentMin: String(route.query.rentMin) } : {}),
-            ...(route.query.rentMax ? { rentMax: String(route.query.rentMax) } : {}),
-            ...(route.query.leaseMin ? { leaseMin: String(route.query.leaseMin) } : {}),
-            ...(route.query.leaseMax ? { leaseMax: String(route.query.leaseMax) } : {}),
-            pincode: route.query.pincode ? String(route.query.pincode) : undefined,
-            pincodes: route.query.pincodes ? String(route.query.pincodes) : undefined,
-            q: route.query.q ? String(route.query.q) : undefined,
-            ...(isPremiumOnly.value ? { isPremium: AdvertisementPremiumStatus.PREMIUM } : {}),
-            ...(isVerifiedOnly.value ? { isVerified: AdvertisementVerificationStatus.VERIFIED } : {}),
-            page: pageFromUrl,
-            size: PAGE_SIZE
-        });
-
+        const apiParams = buildApiParamsFromRoute(PAGE_SIZE);
+        const pageData = await advertisementService.searchAdvertisements(apiParams);
         listings.value = pageData.content;
         cacheLoadedListings(pageData.content);
         currentPage.value = pageData.number;
@@ -189,45 +134,36 @@ const loadListings = async () => {
     }
 };
 
+const modifySearch = () => {
+    const scopeParam = String(route.query.scope || '').trim();
+    const targetView =
+        scopeParam === 'premium' || isPremiumOnly.value
+            ? 'premium'
+            : scopeParam === 'verified' || isVerifiedOnly.value
+                ? 'verified'
+                : 'buy';
+
+    const { page, ...restQuery } = route.query;
+    router.push({ path: '/', query: { ...restQuery, view: targetView } });
+};
+
 const goToComparePage = () => {
     if (selectedCount.value < 2) return;
-    const idsParam = selectedIds.value.slice(0, MAX_COMPARE_ITEMS).join(',');
-    router.push({
-        path: '/compare',
-        query: { ids: idsParam }
-    });
+    router.push({ path: '/compare', query: { ids: selectedIds.value.slice(0, MAX_COMPARE_ITEMS).join(',') } });
 };
 
 const goToEnquiryPage = () => {
     if (selectedCount.value < 1) return;
-    const idsParam = selectedIds.value.join(',');
-    router.push({
-        path: '/enquiry',
-        query: { ids: idsParam }
-    });
+    router.push({ path: '/enquiry', query: { ids: selectedIds.value.join(',') } });
 };
 
 const goToPage = (zeroBasedPage: number) => {
-    if (zeroBasedPage < 0 || zeroBasedPage >= totalPages.value || zeroBasedPage === currentPage.value) {
-        return;
-    }
-    router.push({
-        path: '/listings',
-        query: {
-            ...route.query,
-            page: String(zeroBasedPage)
-        }
-    });
+    if (zeroBasedPage < 0 || zeroBasedPage >= totalPages.value || zeroBasedPage === currentPage.value) return;
+    router.push({ path: '/listings', query: { ...route.query, page: String(zeroBasedPage) } });
     window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
-const goBackToSearch = () => {
-    router.push('/');
-};
-
-const openPropertyDetails = (propertyId: number) => {
-    router.push(`/property/${propertyId}`);
-};
+const openPropertyDetails = (propertyId: number) => router.push(`/property/${propertyId}`);
 
 onMounted(loadListings);
 watch(() => route.query, loadListings);
@@ -236,12 +172,9 @@ watch(() => route.query, loadListings);
     <div class="listings-page-shell">
         <div class="listings-inner-container">
 
-            <!-- Top Header Bar -->
             <div class="universal-view-header-row">
                 <div>
-                    <h1 class="universal-view-main-title">
-                        {{ headerTitleText }}
-                    </h1>
+                    <h1 class="universal-view-main-title">{{ headerTitleText }}</h1>
                     <p class="listings-subtitle-text">
                         <span v-if="!isLoading && totalPages > 0">
                             Page {{ currentPage + 1 }} of {{ totalPages }} ·
@@ -250,38 +183,52 @@ watch(() => route.query, loadListings);
                     </p>
                 </div>
 
-                <button type="button" @click="goBackToSearch" class="universal-back-arrow-btn" title="Back to Search">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                        stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="19" y1="12" x2="5" y2="12"></line>
-                        <polyline points="12 19 5 12 12 5"></polyline>
-                    </svg>
-                </button>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <button type="button" class="modify-search-pill-btn" @click="modifySearch">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+                        </svg>
+                        <span>Modify Search</span>
+                    </button>
+
+                    <button type="button" @click="router.push('/')" class="universal-back-arrow-btn" title="Home">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="19" y1="12" x2="5" y2="12"></line>
+                            <polyline points="12 19 5 12 12 5"></polyline>
+                        </svg>
+                    </button>
+                </div>
             </div>
 
-            <!-- Active Filter Summary Pills -->
             <div class="active-filters-strip">
-                <span v-if="isPremiumOnly" class="filter-chip-pill">
-                    Premium Portfolio
-                </span>
-                <span v-if="isVerifiedOnly" class="filter-chip-pill">
-                    Verified Hub
-                </span>
-                <span v-for="p in selectedPurposes" :key="`purpose-${p}`" class="filter-chip-pill">
+                <span v-if="isPremiumOnly" class="filter-chip-pill">Premium Portfolio</span>
+                <span v-if="isVerifiedOnly" class="filter-chip-pill">Verified Hub</span>
+                <span v-for="p in searchQuery.purposes" :key="`purpose-${p}`" class="filter-chip-pill">
                     {{ formatPurposeLabel(p) }}
                 </span>
-                <span v-for="t in selectedTypes" :key="`type-${t}`" class="filter-chip-pill">
+                <span v-for="t in searchQuery.propertyTypes" :key="`type-${t}`" class="filter-chip-pill">
                     {{ formatPropertyType(t) }}
                 </span>
-                <span v-if="exactPincode" class="filter-chip-pill">
-                    PIN: {{ exactPincode }}
+                <span v-if="route.query.pincode" class="filter-chip-pill">PIN: {{ route.query.pincode }}</span>
+                <span v-else-if="route.query.q" class="filter-chip-pill">Location: "{{ route.query.q }}"</span>
+                <span v-if="route.query.advertiserName" class="filter-chip-pill">
+                    Advertiser: "{{ route.query.advertiserName }}"
                 </span>
-                <span v-else-if="locationTextQuery" class="filter-chip-pill">
-                    Location: "{{ locationTextQuery }}"
+                <span v-if="route.query.minBudget || route.query.maxBudget" class="filter-chip-pill">
+                    Price: {{ formatCompactRupees(Number(route.query.minBudget || 0)) }} –
+                    {{ route.query.maxBudget ? formatCompactRupees(Number(route.query.maxBudget)) : 'Any' }}
                 </span>
+                <span v-if="route.query.minArea || route.query.maxArea" class="filter-chip-pill">
+                    Area: {{ route.query.minArea || 0 }} – {{ route.query.maxArea || 'Any' }} sq.ft
+                </span>
+                <span v-for="lt in searchQuery.landTypes" :key="`land-${lt}`" class="filter-chip-pill">
+                    {{ lt }}
+                </span>
+
             </div>
 
-            <!-- Loading / Error / Empty States -->
             <div v-if="isLoading" class="listings-status-box">
                 Loading matching properties from HouseiLLA...
             </div>
@@ -292,22 +239,19 @@ watch(() => route.query, loadListings);
 
             <div v-else-if="listings.length === 0" class="listings-status-box">
                 <p style="font-weight: 700; margin-bottom: 8px;">No properties matched these exact filters.</p>
-                <p style="opacity: 0.65; margin-bottom: 16px;">Try broadening your location or selecting another
-                    property type.</p>
-                <button type="button" @click="goBackToSearch" class="flat-full-width-action-btn"
+                <p style="opacity: 0.65; margin-bottom: 16px;">Try broadening your location, budget, or property
+                    specifications.</p>
+                <button type="button" @click="modifySearch" class="flat-full-width-action-btn"
                     style="max-width: 240px; margin: 0 auto;">
-                    <span class="btn-label-text">Back to Search Filters</span>
+                    <span class="btn-label-text">Modify Search Filters</span>
                 </button>
             </div>
-
-            <!-- 4-Column Neomorphic Property Card Grid -->
             <template v-else>
                 <div class="tiles-four-col-grid">
                     <div v-for="item in listings" :key="item.id"
                         class="shared-grid-tile is-solid-item-tile property-result-card"
                         :class="{ 'is-selected-card': isSelected(item.id) }" @click="openPropertyDetails(item.id)">
 
-                        <!-- Cover Photo or Clean Placeholder -->
                         <div class="property-cover-frame">
                             <img v-if="coverImageMap[item.id]" :src="coverImageMap[item.id]" :alt="item.areaName"
                                 class="property-cover-img" />
@@ -320,20 +264,15 @@ watch(() => route.query, loadListings);
                                 <span>{{ formatPropertyType(item.propertyType) }}</span>
                             </div>
 
-                            <span class="purpose-corner-badge">
-                                {{ formatPurposeLabel(item.purpose) }}
-                            </span>
+                            <span class="purpose-corner-badge">{{ formatPurposeLabel(item.purpose) }}</span>
                             <span v-if="item.isVerified === AdvertisementVerificationStatus.VERIFIED"
-                                class="verified-corner-badge">
-                                Verified
-                            </span>
+                                class="verified-corner-badge">Verified</span>
                             <span v-if="item.isPremium === AdvertisementPremiumStatus.PREMIUM"
                                 class="premium-corner-badge"
                                 :class="{ 'has-verified-sibling': item.isVerified === AdvertisementVerificationStatus.VERIFIED }">
                                 Premium
                             </span>
 
-                            <!-- Circular Top-Right Tile Select Button -->
                             <button type="button" class="card-select-toggle-btn"
                                 :class="{ 'is-checked': isSelected(item.id) }"
                                 :title="isSelected(item.id) ? 'Deselect property' : 'Select property'"
@@ -347,7 +286,6 @@ watch(() => route.query, loadListings);
                             </button>
                         </div>
 
-                        <!-- Card Body -->
                         <div class="property-card-body">
                             <div class="property-price-headline">
                                 {{ formatIndianPrice(item.price, item.purpose) }}
@@ -374,29 +312,19 @@ watch(() => route.query, loadListings);
                     </div>
                 </div>
 
-                <!-- Neomorphic Pagination Controls -->
                 <div v-if="totalPages > 1" class="pagination-bar-row shadow-clipping-safe-zone">
                     <button type="button" class="page-nav-btn" :disabled="currentPage === 0"
-                        @click="goToPage(currentPage - 1)">
-                        Previous
-                    </button>
-
+                        @click="goToPage(currentPage - 1)">Previous</button>
                     <div class="page-numbers-group">
                         <button v-for="pageNum in visiblePageNumbers" :key="pageNum" type="button"
                             class="page-number-btn" :class="{ 'is-current-page': pageNum - 1 === currentPage }"
-                            @click="goToPage(pageNum - 1)">
-                            {{ pageNum }}
-                        </button>
+                            @click="goToPage(pageNum - 1)">{{ pageNum }}</button>
                     </div>
-
                     <button type="button" class="page-nav-btn" :disabled="currentPage >= totalPages - 1"
-                        @click="goToPage(currentPage + 1)">
-                        Next
-                    </button>
+                        @click="goToPage(currentPage + 1)">Next</button>
                 </div>
             </template>
 
-            <!-- Bottom-Right Capsule Pill: [ Compare | Enquiry ] -->
             <div v-if="selectedCount > 0" class="floating-selection-pill-group animate-fade-in">
                 <button type="button" class="floating-clear-pill-btn" title="Clear selection"
                     @click="clearSelectedListings">
@@ -406,16 +334,12 @@ watch(() => route.query, loadListings);
                         <line x1="6" y1="6" x2="18" y2="18"></line>
                     </svg>
                 </button>
-
                 <div class="floating-joined-pill-bar">
                     <button type="button" class="floating-joined-half-btn is-compare-half" :disabled="selectedCount < 2"
-                        :title="selectedCount < 2 ? 'Select at least 2 properties to compare' : 'Compare selected properties'"
                         @click="goToComparePage">
                         Compare ({{ Math.min(selectedCount, MAX_COMPARE_ITEMS) }})
                     </button>
-
-                    <button type="button" class="floating-joined-half-btn is-enquiry-half"
-                        title="Send enquiry for selected properties" @click="goToEnquiryPage">
+                    <button type="button" class="floating-joined-half-btn is-enquiry-half" @click="goToEnquiryPage">
                         Enquiry ({{ selectedCount }})
                     </button>
                 </div>
@@ -423,3 +347,27 @@ watch(() => route.query, loadListings);
         </div>
     </div>
 </template>
+
+<style scoped>
+.modify-search-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 16px;
+    border-radius: 12px;
+    border: 1.5px solid rgba(128, 128, 128, 0.25);
+    background-color: var(--bg-color);
+    box-shadow: var(--neomorphic-flat);
+    color: var(--text-color);
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: var(--transition-smooth);
+}
+
+.modify-search-pill-btn:hover {
+    border-color: var(--accent-color);
+    color: var(--accent-color);
+}
+</style>

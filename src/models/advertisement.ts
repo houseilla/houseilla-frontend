@@ -34,6 +34,10 @@ export interface FlatDetail {
   floorNumber: number;
   carpetArea: number;
   flatType: string;
+  bathrooms?: number;
+  balconies?: number;
+  furnishingStatus?: string;
+  facing?: string;
   liftAvailable: boolean;
   parkings: number;
   possessionBy: string;
@@ -45,6 +49,11 @@ export interface LandDetail {
   id: number;
   advertisementId: number;
   landArea: number;
+  roadFacing?: string;
+  landType?: string;
+  roadWidth?: number;
+  boundaryWall?: boolean;
+  cornerPlot?: boolean;
   description: string;
 }
 
@@ -53,10 +62,14 @@ export interface HouseDetail {
   advertisementId: number;
   landArea: number;
   carpetArea: number;
+  bedrooms?: number;
+  bathrooms?: number;
   floors: number;
   noOfParking: number;
   roadFacing: string;
   roadWidth: number;
+  propertyAge?: number;
+  furnishingStatus?: string;
 }
 
 export interface OfficeDetail {
@@ -65,6 +78,11 @@ export interface OfficeDetail {
   floorNo: number;
   area: number;
   furnishedType: string;
+  cabins?: number;
+  workstations?: number;
+  washroomAvailable?: boolean;
+  pantryAvailable?: boolean;
+  parkings?: number;
 }
 
 export interface ShopDetail {
@@ -72,12 +90,20 @@ export interface ShopDetail {
   advertisementId: number;
   floorNo: number;
   area: number;
+  mainRoadFacing?: boolean;
+  frontageWidth?: number;
+  washroomAvailable?: boolean;
 }
 
 export interface WarehouseDetail {
   id: number;
   advertisementId: number;
   area: number;
+  upgradeable?: boolean;
+  roofType?: string;
+  ceilingHeight?: number;
+  loadingDock?: boolean;
+  threePhasePower?: boolean;
 }
 
 export interface Advertisement {
