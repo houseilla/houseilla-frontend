@@ -6,7 +6,7 @@ import {
     LAND_AREA_UNIT_OPTIONS,
     BUILDING_AREA_UNIT_OPTIONS,
     ROAD_FACING_OPTIONS
-} from '../../../../../models/sellWizardEnums';
+} from '../../../../../models/propertyOptions';
 import type { Advertisement, HouseDetail } from '../../../../../models/advertisement';
 
 const emit = defineEmits<{

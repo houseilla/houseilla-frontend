@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { advertisementService } from '../../../../services/advertisementService';
-import { SessionKey } from '../../../../models/sellWizardEnums';
+import { SessionKey } from '../../../../models/propertyOptions';
 import {
     AdvertisementStatus,
     getPropertyTypeLabel,

@@ -8,7 +8,7 @@ import {
 import {
   PURPOSE_OPTIONS,
   CATEGORY_OPTIONS
-} from '@/models/sellWizardEnums';
+} from '@/models/propertyOptions';
 import type { PropertySearchScope } from '@/models/propertySearch';
 import { usePropertySearch } from '@/composables/usePropertySearch';
 import PropertySubFilterFields from '@/components/PropertySubFilterFields.vue';

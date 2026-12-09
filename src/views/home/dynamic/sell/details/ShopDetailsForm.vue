@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { advertisementService } from '../../../../../services/advertisementService';
-import { SessionKey, BUILDING_AREA_UNIT_OPTIONS } from '../../../../../models/sellWizardEnums';
+import { SessionKey, BUILDING_AREA_UNIT_OPTIONS } from '../../../../../models/propertyOptions';
 import type { Advertisement, ShopDetail } from '../../../../../models/advertisement';
 
 const emit = defineEmits<{

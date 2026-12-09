@@ -6,7 +6,7 @@ import {
     BUILDING_AREA_UNIT_OPTIONS,
     FLAT_BHK_OPTIONS,
     FLAT_AMENITY_OPTIONS
-} from '../../../../../models/sellWizardEnums';
+} from '../../../../../models/propertyOptions';
 import type { Advertisement, FlatDetail } from '../../../../../models/advertisement';
 
 const emit = defineEmits<{

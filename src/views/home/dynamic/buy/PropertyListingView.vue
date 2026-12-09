@@ -2,14 +2,18 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { advertisementService } from '../../../../services/advertisementService';
-import type { AdvertisementDetailDTO, AdvertisementImage } from '../../../../models/advertisement';
+import type { AdvertisementDetailDTO } from '../../../../models/advertisement';
 import {
-    AdvertisementPropertyType,
-    AdvertisementPropertyTypeLabels,
-    AdvertisementPurpose,
     AdvertisementPremiumStatus,
-    AdvertisementVerificationStatus
+    AdvertisementVerificationStatus,
+    getPropertyTypeLabel,
+    getPurposeForDisplay
 } from '../../../../models/advertisementEnums';
+import {
+    formatCompactRupees,
+    formatIndianPrice,
+    buildImageSrc
+} from '../../../../utils/propertyFormatters';
 import {
     usePropertySelection,
     MAX_COMPARE_ITEMS
@@ -60,37 +64,6 @@ const headerTitleText = computed<string>(() => {
     return `${totalElements.value} Properties Found`;
 });
 
-const formatPropertyType = (type: AdvertisementPropertyType): string => {
-    return AdvertisementPropertyTypeLabels[Number(type) as AdvertisementPropertyType] || 'Property';
-};
-
-const formatPurposeLabel = (purpose: AdvertisementPurpose): string => {
-    switch (Number(purpose)) {
-        case AdvertisementPurpose.SALE: return 'For Sale';
-        case AdvertisementPurpose.RENT: return 'For Rent';
-        case AdvertisementPurpose.LEASE: return 'For Lease';
-        default: return '';
-    }
-};
-const formatCompactRupees = (val: number): string => {
-    const amount = Number(val || 0);
-    if (amount >= 10000000) return `₹${(amount / 10000000).toFixed(2).replace(/\.00$/, '')} Cr`;
-    if (amount >= 100000) return `₹${(amount / 100000).toFixed(2).replace(/\.00$/, '')} Lakh`;
-    return `₹${amount.toLocaleString('en-IN')}`;
-};
-
-const formatIndianPrice = (price: number, purpose: AdvertisementPurpose): string => {
-    const formatted = formatCompactRupees(price);
-    return Number(purpose) !== AdvertisementPurpose.SALE ? `${formatted} / mo` : formatted;
-};
-
-const buildImageSrc = (img: AdvertisementImage): string => {
-    const raw = img.base64Data || img.file || '';
-    if (!raw) return '';
-    if (raw.startsWith('data:')) return raw;
-    return `data:${img.type || 'image/jpeg'};base64,${raw}`;
-};
-
 const visiblePageNumbers = computed<number[]>(() => {
     const total = totalPages.value;
     if (total <= 1) return [];
@@ -121,10 +94,8 @@ const loadListings = async () => {
         totalElements.value = pageData.totalElements;
 
         for (const ad of pageData.content) {
-            if (ad.coverImage) {
-                const src = buildImageSrc(ad.coverImage);
-                if (src) coverImageMap.value[ad.id] = src;
-            }
+            const src = buildImageSrc(ad.coverImage);
+            if (src) coverImageMap.value[ad.id] = src;
         }
     } catch (err) {
         console.error('Failed to search property listings:', err);
@@ -168,6 +139,7 @@ const openPropertyDetails = (propertyId: number) => router.push(`/property/${pro
 onMounted(loadListings);
 watch(() => route.query, loadListings);
 </script>
+
 <template>
     <div class="listings-page-shell">
         <div class="listings-inner-container">
@@ -206,12 +178,14 @@ watch(() => route.query, loadListings);
                 <span v-if="isPremiumOnly" class="filter-chip-pill">Premium Portfolio</span>
                 <span v-if="isVerifiedOnly" class="filter-chip-pill">Verified Hub</span>
                 <span v-for="p in searchQuery.purposes" :key="`purpose-${p}`" class="filter-chip-pill">
-                    {{ formatPurposeLabel(p) }}
+                    {{ getPurposeForDisplay(p) }}
                 </span>
                 <span v-for="t in searchQuery.propertyTypes" :key="`type-${t}`" class="filter-chip-pill">
-                    {{ formatPropertyType(t) }}
+                    {{ getPropertyTypeLabel(t) }}
                 </span>
-                <span v-if="route.query.pincode" class="filter-chip-pill">PIN: {{ route.query.pincode }}</span>
+                <span v-if="route.query.pincodes || route.query.pincode" class="filter-chip-pill">
+                    PIN: {{ route.query.pincodes || route.query.pincode }}
+                </span>
                 <span v-else-if="route.query.q" class="filter-chip-pill">Location: "{{ route.query.q }}"</span>
                 <span v-if="route.query.advertiserName" class="filter-chip-pill">
                     Advertiser: "{{ route.query.advertiserName }}"
@@ -223,10 +197,17 @@ watch(() => route.query, loadListings);
                 <span v-if="route.query.minArea || route.query.maxArea" class="filter-chip-pill">
                     Area: {{ route.query.minArea || 0 }} – {{ route.query.maxArea || 'Any' }} sq.ft
                 </span>
-                <span v-for="lt in searchQuery.landTypes" :key="`land-${lt}`" class="filter-chip-pill">
+                <span v-for="lt in searchQuery.landSearch.landTypes" :key="`land-${lt}`" class="filter-chip-pill">
                     {{ lt }}
                 </span>
-
+                <span v-for="rf in searchQuery.landSearch.roadFacings" :key="`land-rf-${rf}`" class="filter-chip-pill">
+                    {{ rf }} Facing
+                </span>
+                <span v-if="searchQuery.landSearch.minRoadWidth" class="filter-chip-pill">
+                    Road ≥ {{ searchQuery.landSearch.minRoadWidth }} ft
+                </span>
+                <span v-if="searchQuery.landSearch.boundaryWall" class="filter-chip-pill">Boundary Wall</span>
+                <span v-if="searchQuery.landSearch.cornerPlot" class="filter-chip-pill">Corner Plot</span>
             </div>
 
             <div v-if="isLoading" class="listings-status-box">
@@ -261,10 +242,10 @@ watch(() => route.query, loadListings);
                                     <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
                                     <polyline points="9 22 9 12 15 12 15 22"></polyline>
                                 </svg>
-                                <span>{{ formatPropertyType(item.propertyType) }}</span>
+                                <span>{{ getPropertyTypeLabel(item.propertyType) }}</span>
                             </div>
 
-                            <span class="purpose-corner-badge">{{ formatPurposeLabel(item.purpose) }}</span>
+                            <span class="purpose-corner-badge">{{ getPurposeForDisplay(item.purpose) }}</span>
                             <span v-if="item.isVerified === AdvertisementVerificationStatus.VERIFIED"
                                 class="verified-corner-badge">Verified</span>
                             <span v-if="item.isPremium === AdvertisementPremiumStatus.PREMIUM"
@@ -292,7 +273,7 @@ watch(() => route.query, loadListings);
                             </div>
 
                             <div class="property-title-line">
-                                {{ formatPropertyType(item.propertyType) }} in {{ item.areaName }}
+                                {{ getPropertyTypeLabel(item.propertyType) }} in {{ item.areaName }}
                             </div>
 
                             <div class="property-address-subline line-clamp-1">

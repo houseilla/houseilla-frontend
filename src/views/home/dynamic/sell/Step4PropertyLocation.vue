@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { SessionKey } from '../../../../models/sellWizardEnums.ts';
-import type { Advertisement } from '../../../../models/advertisement.ts';
+import { SessionKey } from '../../../../models/propertyOptions';
+import type { Advertisement } from '../../../../models/advertisement';
 import UniversalMapModal from '../../../../components/map/UniversalMapModal.vue';
 
 const emit = defineEmits<{

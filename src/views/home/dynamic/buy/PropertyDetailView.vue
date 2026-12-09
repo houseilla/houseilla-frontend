@@ -7,11 +7,17 @@ import { advertisementService } from '../../../../services/advertisementService'
 import type { AdvertisementDetailDTO, AdvertisementImage } from '../../../../models/advertisement';
 import {
     AdvertisementPropertyType,
-    AdvertisementPurpose
+    AdvertisementPurpose,
+    getPropertyTypeLabel,
+    getPurposeForDisplay
 } from '../../../../models/advertisementEnums';
 import { usePropertySelection } from '../../../../composables/usePropertySelection';
 import PropertyImageSlider from '../../../../components/PropertyImageSlider.vue';
 import UniversalMapModal from '../../../../components/map/UniversalMapModal.vue';
+
+import { fetchPhotonCoordinates } from '../../../../services/locationService';
+import { formatCompactRupees, formatDateLabel, formatIndianPrice } from '@/utils/propertyFormatters.ts';
+
 
 const route = useRoute();
 const router = useRouter();
@@ -96,6 +102,7 @@ const locationSearchText = computed<string>(() => {
     if (!p) return 'Kolkata, West Bengal';
     return [p.areaName, p.district, p.pincode, 'West Bengal, India'].filter(Boolean).join(', ');
 });
+
 const resolvePropertyCoordinates = async () => {
     const p = property.value;
     if (!p) return;
@@ -113,20 +120,10 @@ const resolvePropertyCoordinates = async () => {
     ].filter(Boolean);
 
     for (const q of queries) {
-        try {
-            const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${DEFAULT_LAT}&lon=${DEFAULT_LNG}&limit=1`;
-            const res = await fetch(url);
-            const data = await res.json();
-            const coords = data?.features?.at(0)?.geometry?.coordinates;
-            if (Array.isArray(coords) && coords.length === 2) {
-                resolvedCoords.value = {
-                    lat: parseFloat(Number(coords[1]).toFixed(6)),
-                    lng: parseFloat(Number(coords[0]).toFixed(6))
-                };
-                return;
-            }
-        } catch {
-            // Try next fallback query
+        const coords = await fetchPhotonCoordinates(q);
+        if (coords) {
+            resolvedCoords.value = { lat: coords.latitude, lng: coords.longitude };
+            return;
         }
     }
 
@@ -137,7 +134,7 @@ const createHouseillaPinIcon = () =>
     L.divIcon({
         className: 'custom-houseilla-marker',
         html: `
-          <svg xmlns="http://w3.org" viewBox="0 0 512 512" style="width: 32px; height: 32px; filter: drop-shadow(0px 3px 6px rgba(0,0,0,0.4));">
+          <svg xmlns="http://w3.org/2000/svg" viewBox="0 0 512 512" style="width: 32px; height: 32px; filter: drop-shadow(0px 3px 6px rgba(0,0,0,0.4));">
             <path d="M256 32c-88.22 0-160 68.65-160 153 0 40.17 18.31 93.59 54.42 158.78 29 52.34 62.55 99.67 80 123.22a31.75 31.75 0 0 0 51.22 0c17.42-23.55 51-70.88 80-123.22 35.63-65.19 54.42-121.19 54.42-158.78 0-84.35-71.78-153-160-153zm0 224a64 64 0 1 1 64-64 64.07 64.07 0 0 1-64 64z" fill="#e63946" stroke="#ffffff" stroke-width="14" stroke-linejoin="round"/>
             <circle cx="256" cy="192" r="44" fill="#ffffff" />
           </svg>
@@ -200,65 +197,6 @@ const advertiserInitials = computed<string>(() => {
     }
     return name.slice(0, 2).toUpperCase();
 });
-
-// --- Formatters ---
-const formatPropertyType = (type: AdvertisementPropertyType): string => {
-    switch (Number(type)) {
-        case AdvertisementPropertyType.PRIVATE_LAND: return 'Private Land';
-        case AdvertisementPropertyType.FLAT: return 'Flat';
-        case AdvertisementPropertyType.HOUSE: return 'House';
-        case AdvertisementPropertyType.OFFICE: return 'Office';
-        case AdvertisementPropertyType.SHOP: return 'Shop';
-        case AdvertisementPropertyType.COMMERCIAL_LAND: return 'Commercial Land';
-        case AdvertisementPropertyType.WAREHOUSE: return 'Warehouse';
-        default: return 'Property';
-    }
-};
-
-const formatPurposeLabel = (purpose: AdvertisementPurpose): string => {
-    switch (Number(purpose)) {
-        case AdvertisementPurpose.SALE: return 'For Sale';
-        case AdvertisementPurpose.RENT: return 'For Rent';
-        case AdvertisementPurpose.LEASE: return 'For Lease';
-        default: return '';
-    }
-};
-
-const formatIndianPrice = (price: number, purpose: AdvertisementPurpose): string => {
-    const amount = Number(price || 0);
-    if (Number(purpose) !== AdvertisementPurpose.SALE) {
-        return `₹${amount.toLocaleString('en-IN')} / mo`;
-    }
-    if (amount >= 10000000) {
-        return `₹${(amount / 10000000).toFixed(2).replace(/\.00$/, '')} Cr`;
-    }
-    if (amount >= 100000) {
-        return `₹${(amount / 100000).toFixed(2).replace(/\.00$/, '')} Lakh`;
-    }
-    return `₹${amount.toLocaleString('en-IN')}`;
-};
-
-const formatCompactRupees = (amount: number): string => {
-    const val = Number(amount || 0);
-    if (val >= 10000000) {
-        return `₹${(val / 10000000).toFixed(2).replace(/\.00$/, '')} Cr`;
-    }
-    if (val >= 100000) {
-        return `₹${(val / 100000).toFixed(2).replace(/\.00$/, '')} Lakh`;
-    }
-    return `₹${val.toLocaleString('en-IN')}`;
-};
-
-const formatDateLabel = (rawDate?: string): string => {
-    if (!rawDate) return '—';
-    const parsed = new Date(rawDate);
-    if (Number.isNaN(parsed.getTime())) return rawDate;
-    return parsed.toLocaleDateString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric'
-    });
-};
 
 const formattedPostedDate = computed<string>(() => formatDateLabel(property.value?.createDate));
 // Dynamic property-type specifications
@@ -435,12 +373,12 @@ watch(() => route.params.id, loadPropertyDetails);
                             isLoading
                                 ? 'Loading Property...'
                                 : property
-                                  ? `${formatPropertyType(property.propertyType)} in ${property.areaName}`
+                                  ? `${getPropertyTypeLabel(property.propertyType)} in ${property.areaName}`
                                   : 'Property Details'
                         }}
                     </h1>
                     <p v-if="property" class="listings-subtitle-text">
-                        Listing #{{ property.id }} · {{ formatPurposeLabel(property.purpose) }}
+                        Listing #{{ property.id }} · {{ getPurposeForDisplay(property.purpose) }}
                         <span v-if="property.isPremium === 1"> · Premium Listing</span>
                     </p>
                 </div>
@@ -474,11 +412,11 @@ watch(() => route.params.id, loadPropertyDetails);
                 <div class="neomorphic-card-base" style="padding: 18px; border-radius: 16px;">
                     <PropertyImageSlider
                         :media="mediaList"
-                        :alt-text="`${formatPropertyType(property.propertyType)} in ${property.areaName}`"
+                        :alt-text="`${getPropertyTypeLabel(property.propertyType)} in ${property.areaName}`"
                         height="420px"
                         fit-mode="contain"
                         :show-thumbnails="true"
-                        :placeholder-label="`No Photos for This ${formatPropertyType(property.propertyType)}`"
+                        :placeholder-label="`No Photos for This ${getPropertyTypeLabel(property.propertyType)}`"
                     />
                 </div>
 
@@ -487,8 +425,8 @@ watch(() => route.params.id, loadPropertyDetails);
                     style="padding: 24px; border-radius: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;">
                     <div>
                         <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-                            <span class="filter-chip-pill">{{ formatPurposeLabel(property.purpose) }}</span>
-                            <span class="filter-chip-pill">{{ formatPropertyType(property.propertyType) }}</span>
+                            <span class="filter-chip-pill">{{ getPurposeForDisplay(property.purpose) }}</span>
+                            <span class="filter-chip-pill">{{ getPropertyTypeLabel(property.propertyType) }}</span>
                             <span v-if="property.isPremium === 1"
                                 style="padding: 4px 10px; border-radius: 20px; font-size: 11.5px; font-weight: 800; background: #ffd71a; color: #1a222d;">
                                 Premium
@@ -525,7 +463,7 @@ watch(() => route.params.id, loadPropertyDetails);
                 <div v-if="propertySpecs.length > 0" class="neomorphic-card-base"
                     style="padding: 24px; border-radius: 16px;">
                     <h2 style="font-size: 16px; font-weight: 800; margin-bottom: 14px;">
-                        {{ formatPropertyType(property.propertyType) }} Specifications
+                        {{ getPropertyTypeLabel(property.propertyType) }} Specifications
                     </h2>
                     <div class="tiles-three-col-grid">
                         <div v-for="spec in propertySpecs" :key="spec.label"
@@ -561,14 +499,14 @@ watch(() => route.params.id, loadPropertyDetails);
                         <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">Property Type</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
-                                {{ formatPropertyType(property.propertyType) }}
+                                {{ getPropertyTypeLabel(property.propertyType) }} 
                             </div>
                         </div>
 
                         <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">Listing Purpose</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
-                                {{ formatPurposeLabel(property.purpose) }}
+                                {{ getPurposeForDisplay(property.purpose) }}
                             </div>
                         </div>
 

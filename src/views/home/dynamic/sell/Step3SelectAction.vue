@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { SessionKey } from '../../../../models/sellWizardEnums';
+import { SessionKey } from '../../../../models/propertyOptions';
 import { advertisementService } from '../../../../services/advertisementService';
 import type { Advertisement } from '../../../../models/advertisement';
 import {

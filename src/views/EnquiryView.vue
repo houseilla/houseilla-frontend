@@ -1,41 +1,35 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { authService } from '../services/authService';
 import { advertisementService } from '../services/advertisementService';
 import { enquiryService } from '../services/enquiryService';
-import { SessionKey } from '../models/sellWizardEnums';
-import type { OtpRequest } from '../models/auth';
-import type { Advertisement } from '../models/advertisement';
-import {
-    AdvertisementPropertyType,
-    AdvertisementPurpose
-} from '../models/advertisementEnums';
+import { SessionKey } from '../models/propertyOptions';
+import type { AdvertisementDetailDTO } from '../models/advertisement';
+import { getPropertyTypeLabel, getPurposeForDisplay } from '../models/advertisementEnums';
+import { formatIndianPrice } from '../utils/propertyFormatters';
 import { usePropertySelection } from '../composables/usePropertySelection';
+import { useOtpVerification } from '../composables/useOtpVerification';
 
 const route = useRoute();
 const router = useRouter();
-const { selectedListings, clearSelectedListings } = usePropertySelection();
+const { selectedListings, isSelected, toggleSelectListing, clearSelectedListings } = usePropertySelection();
+const {
+    authForm,
+    otpStatus,
+    isSendingOtp,
+    isVerifyingOtp,
+    authError,
+    authErrorMessage,
+    isPhoneValid,
+    isEmailValid,
+    isOtpValid,
+    sendOtp: handleSendOtp,
+    verifyOtp
+} = useOtpVerification();
 
-// --- Selected Properties State ---
-const enquiryProperties = ref<Advertisement[]>([]);
+const enquiryProperties = ref<AdvertisementDetailDTO[]>([]);
 const isLoadingProperties = ref<boolean>(true);
 
-// --- OTP Verification State ---
-const otpStatus = ref<'IDLE' | 'SENT' | 'VERIFIED' | 'LOCKED'>('IDLE');
-const failedAttempts = ref<number>(0);
-const isSendingOtp = ref<boolean>(false);
-const isVerifyingOtp = ref<boolean>(false);
-const authError = ref<boolean>(false);
-const authErrorMessage = ref<string>('');
-
-const authForm = ref<OtpRequest>({
-    phone: '',
-    email: '',
-    otpCode: ''
-});
-
-// --- Buyer Enquiry Form State ---
 const buyerName = ref<string>('');
 const preferredCallTime = ref<string>('Anytime (9 AM – 8 PM)');
 const buyerMessage = ref<string>('');
@@ -51,43 +45,6 @@ const CALL_TIME_SLOTS = [
     'Evening (4 PM – 8 PM)'
 ];
 
-// --- Formatters ---
-const formatPropertyType = (type: AdvertisementPropertyType): string => {
-    switch (Number(type)) {
-        case AdvertisementPropertyType.PRIVATE_LAND: return 'Private Land';
-        case AdvertisementPropertyType.FLAT: return 'Flat';
-        case AdvertisementPropertyType.HOUSE: return 'House';
-        case AdvertisementPropertyType.OFFICE: return 'Office';
-        case AdvertisementPropertyType.SHOP: return 'Shop';
-        case AdvertisementPropertyType.COMMERCIAL_LAND: return 'Commercial Land';
-        case AdvertisementPropertyType.WAREHOUSE: return 'Warehouse';
-        default: return 'Property';
-    }
-};
-
-const formatPurposeLabel = (purpose: AdvertisementPurpose): string => {
-    switch (Number(purpose)) {
-        case AdvertisementPurpose.SALE: return 'For Sale';
-        case AdvertisementPurpose.RENT: return 'For Rent';
-        case AdvertisementPurpose.LEASE: return 'For Lease';
-        default: return '';
-    }
-};
-
-const formatIndianPrice = (price: number, purpose: AdvertisementPurpose): string => {
-    const amount = Number(price || 0);
-    if (Number(purpose) !== AdvertisementPurpose.SALE) {
-        return `₹${amount.toLocaleString('en-IN')} / mo`;
-    }
-    if (amount >= 10000000) {
-        return `₹${(amount / 10000000).toFixed(2).replace(/\.00$/, '')} Cr`;
-    }
-    if (amount >= 100000) {
-        return `₹${(amount / 100000).toFixed(2).replace(/\.00$/, '')} Lakh`;
-    }
-    return `₹${amount.toLocaleString('en-IN')}`;
-};
-
 const targetIds = computed<number[]>(() => {
     const raw = String(route.query.ids || '').trim();
     if (!raw) return [];
@@ -95,37 +52,6 @@ const targetIds = computed<number[]>(() => {
         new Set(raw.split(',').map((s) => Number(s.trim())).filter((n) => !Number.isNaN(n) && n > 0))
     );
 });
-// --- Brute-Force Lock Helpers ---
-const generateUserLockKey = () => {
-    const cleanedPhone = authForm.value.phone.trim();
-    const cleanedEmail = authForm.value.email.trim().toLowerCase();
-    return `auth_lock_${cleanedPhone}_${btoa(cleanedEmail).replace(/=/g, '')}`;
-};
-
-const checkLockConstraints = (): boolean => {
-    const lockKey = generateUserLockKey();
-    const cachedLockData = localStorage.getItem(lockKey);
-
-    if (cachedLockData) {
-        const lockDetails = JSON.parse(cachedLockData);
-        const activeTimeRemaining = lockDetails.lockUntil - Date.now();
-
-        if (activeTimeRemaining > 0) {
-            otpStatus.value = 'LOCKED';
-            authError.value = true;
-            const hoursRemaining = Math.ceil(activeTimeRemaining / (1000 * 60 * 60));
-            authErrorMessage.value = `Too many incorrect attempts. This profile remains locked for the next ${hoursRemaining} hours.`;
-            return true;
-        } else {
-            localStorage.removeItem(lockKey);
-        }
-    }
-    return false;
-};
-
-const isPhoneValid = () => /^\d{10}$/.test(authForm.value.phone.trim());
-const isEmailValid = () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authForm.value.email.trim());
-const isOtpValid = () => /^\d{6}$/.test(authForm.value.otpCode.trim());
 
 onMounted(async () => {
     const isOtpVerified = sessionStorage.getItem(SessionKey.OTP_VERIFIED) === 'true';
@@ -156,100 +82,48 @@ onMounted(async () => {
                 }
             })
         );
-        enquiryProperties.value = loaded.filter((ad): ad is Advertisement => ad !== null);
+        enquiryProperties.value = loaded.filter((ad): ad is AdvertisementDetailDTO => ad !== null);
     } finally {
         isLoadingProperties.value = false;
     }
 });
 
-const removePropertyFromBatch = (adId: number) => {
-    enquiryProperties.value = enquiryProperties.value.filter((item) => item.id !== adId);
+const removePropertyFromBatch = (ad: AdvertisementDetailDTO) => {
+    enquiryProperties.value = enquiryProperties.value.filter((item) => item.id !== ad.id);
+    if (isSelected(ad.id)) {
+        toggleSelectListing(ad);
+    }
+    const remainingIds = enquiryProperties.value.map((item) => item.id);
+    router.replace({
+        query: remainingIds.length > 0 ? { ...route.query, ids: remainingIds.join(',') } : {}
+    });
 };
 
-const handleSendOtp = async () => {
+const resetContactVerification = () => {
+    otpStatus.value = 'IDLE';
+    authForm.value.otpCode = '';
     authError.value = false;
     authErrorMessage.value = '';
-
-    if (!isPhoneValid() || !isEmailValid()) {
-        authError.value = true;
-        authErrorMessage.value = 'Please enter a valid 10-digit mobile number and email address.';
-        return;
-    }
-
-    if (checkLockConstraints()) return;
-
-    isSendingOtp.value = true;
-    try {
-        const data = await authService.sendOtp(authForm.value);
-        if (data.success) {
-            failedAttempts.value = 0;
-            otpStatus.value = 'SENT';
-        } else {
-            authError.value = true;
-            authErrorMessage.value = data.message || 'Failed to send OTP. Please try again.';
-        }
-    } catch {
-        authError.value = true;
-        authErrorMessage.value = 'Cannot connect to backend authentication server.';
-    } finally {
-        isSendingOtp.value = false;
-    }
+    sessionStorage.removeItem(SessionKey.OTP_VERIFIED);
 };
 
 const handleVerifyOtp = async () => {
-    authError.value = false;
-    authErrorMessage.value = '';
+    const data = await verifyOtp();
+    if (!data) return;
 
-    if (!isOtpValid()) {
-        authError.value = true;
-        authErrorMessage.value = 'Please enter a valid 6-digit numeric OTP.';
-        return;
+    if (data.isProfileExisting && data.advertiser?.name && !buyerName.value) {
+        buyerName.value = data.advertiser.name;
     }
 
-    if (checkLockConstraints()) return;
-
-    isVerifyingOtp.value = true;
-    try {
-        const data = await authService.verifyOtp(authForm.value);
-        if (data.success) {
-            otpStatus.value = 'VERIFIED';
-            failedAttempts.value = 0;
-            localStorage.removeItem(generateUserLockKey());
-
-            if (data.isProfileExisting && data.advertiser?.name && !buyerName.value) {
-                buyerName.value = data.advertiser.name;
-            }
-
-            sessionStorage.setItem(SessionKey.OTP_VERIFIED, 'true');
-            sessionStorage.setItem(
-                SessionKey.ADVERTISER,
-                JSON.stringify({
-                    phone: authForm.value.phone.trim(),
-                    email: authForm.value.email.trim(),
-                    name: buyerName.value
-                })
-            );
-        }
-    } catch (error: any) {
-        authError.value = true;
-        if (error.response && error.response.status === 401) {
-            failedAttempts.value++;
-            const lockKey = generateUserLockKey();
-            if (failedAttempts.value >= 3) {
-                otpStatus.value = 'LOCKED';
-                const lockTimeExpiry = Date.now() + 24 * 60 * 60 * 1000;
-                localStorage.setItem(lockKey, JSON.stringify({ lockUntil: lockTimeExpiry }));
-                authErrorMessage.value = 'Too many incorrect attempts. This profile has been locked for 24 hours.';
-            } else {
-                const serverMessage = error.response.data?.message || 'The verification code entered is incorrect.';
-                authErrorMessage.value = `${serverMessage} ${3 - failedAttempts.value} attempts remaining.`;
-            }
-        } else {
-            authErrorMessage.value = 'Failed to process verification code validation.';
-        }
-    } finally {
-        isVerifyingOtp.value = false;
-    }
+    sessionStorage.setItem(SessionKey.OTP_VERIFIED, 'true');
+    sessionStorage.setItem(
+        SessionKey.ADVERTISER,
+        JSON.stringify({
+            phone: authForm.value.phone.trim(),
+            email: authForm.value.email.trim(),
+            name: buyerName.value
+        })
+    );
 };
 
 const handleSubmitEnquiry = async () => {
@@ -310,7 +184,6 @@ const browseMoreProperties = () => {
     }
     router.push('/listings');
 };
-
 </script>
 
 <template>
@@ -360,7 +233,6 @@ const browseMoreProperties = () => {
                     style="max-width: 260px; margin: 0 auto;">
                     <span class="btn-label-text">Browse More Properties</span>
                 </button>
-
             </div>
 
             <!-- MAIN ENQUIRY FLOW -->
@@ -373,7 +245,7 @@ const browseMoreProperties = () => {
                         <h2 style="font-size: 15px; font-weight: 800; margin: 0;">
                             Selected Properties ({{ enquiryProperties.length }})
                         </h2>
-                        <button type="button" @click="router.push('/listings')"
+                        <button type="button" @click="browseMoreProperties"
                             style="background: transparent; border: none; color: var(--accent-color); font-size: 12.5px; font-weight: 700; cursor: pointer;">
                             + Browse Listings
                         </button>
@@ -384,11 +256,11 @@ const browseMoreProperties = () => {
                     </div>
 
                     <div v-else-if="enquiryProperties.length === 0"
-                        style="padding: 18px; border-radius: 12px; border: 1.5px dashed rgba(0,0,0,0.15); text-align: center;">
+                        style="padding: 18px; border-radius: 12px; border: 1.5px dashed rgba(128, 128, 128, 0.3); text-align: center;">
                         <p style="font-size: 13px; opacity: 0.7; margin-bottom: 12px;">
                             No properties selected for enquiry yet.
                         </p>
-                        <button type="button" @click="router.push('/listings')" class="flat-full-width-action-btn"
+                        <button type="button" @click="browseMoreProperties" class="flat-full-width-action-btn"
                             style="max-width: 220px; margin: 0 auto;">
                             <span class="btn-label-text">Select Properties</span>
                         </button>
@@ -396,14 +268,15 @@ const browseMoreProperties = () => {
 
                     <div v-else style="display: flex; flex-direction: column; gap: 10px;">
                         <div v-for="ad in enquiryProperties" :key="ad.id"
-                            style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(0,0,0,0.08);">
+                            style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(128, 128, 128, 0.2);">
                             <div style="min-width: 0;">
                                 <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 3px;">
                                     <span class="filter-chip-pill" style="font-size: 11px; padding: 2px 8px;">
                                         #{{ ad.id }}
                                     </span>
                                     <span style="font-size: 13.5px; font-weight: 800;">
-                                        {{ formatPropertyType(ad.propertyType) }} {{ formatPurposeLabel(ad.purpose) }}
+                                        {{ getPropertyTypeLabel(ad.propertyType) }} {{ getPurposeForDisplay(ad.purpose)
+                                        }}
                                         in {{ ad.areaName }}
                                     </span>
                                 </div>
@@ -415,13 +288,14 @@ const browseMoreProperties = () => {
                                 </div>
                             </div>
 
-                            <button type="button" @click="removePropertyFromBatch(ad.id)" title="Remove from enquiry"
+                            <button type="button" @click="removePropertyFromBatch(ad)" title="Remove from enquiry"
                                 style="width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(234, 88, 12, 0.25); background: rgba(234, 88, 12, 0.08); color: #ea580c; font-weight: 700; cursor: pointer; flex-shrink: 0;">
                                 ✕
                             </button>
                         </div>
                     </div>
                 </div>
+
                 <!-- 2. STEP 1: OTP CONTACT VERIFICATION -->
                 <div class="neomorphic-card-base" style="padding: 22px; border-radius: 16px;">
                     <div
@@ -429,14 +303,19 @@ const browseMoreProperties = () => {
                         <h2 style="font-size: 15px; font-weight: 800; margin: 0;">
                             Step 1 · Verify Mobile &amp; Email
                         </h2>
-                        <span v-if="otpStatus === 'VERIFIED'"
-                            style="font-size: 11.5px; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: rgba(46, 204, 113, 0.14); color: #2ecc71;">
-                            ✓ OTP Verified
-                        </span>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <span v-if="otpStatus === 'VERIFIED'"
+                                style="font-size: 11.5px; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: rgba(46, 204, 113, 0.14); color: #2ecc71;">
+                                ✓ OTP Verified
+                            </span>
+                            <button v-if="otpStatus !== 'IDLE'" type="button" @click="resetContactVerification"
+                                style="background: transparent; border: none; color: var(--accent-color); font-size: 12px; font-weight: 700; cursor: pointer;">
+                                Change
+                            </button>
+                        </div>
                     </div>
 
                     <div class="vertical-stack-form">
-                        <!-- Mobile Number -->
                         <div class="flat-form-field" :class="{ 'is-invalid-field': authError && !isPhoneValid() }">
                             <svg class="flat-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                 stroke-width="2.5">
@@ -452,7 +331,6 @@ const browseMoreProperties = () => {
                             </div>
                         </div>
 
-                        <!-- Email Address -->
                         <div class="flat-form-field" :class="{ 'is-invalid-field': authError && !isEmailValid() }">
                             <svg class="flat-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                 stroke-width="2.5">
@@ -468,7 +346,6 @@ const browseMoreProperties = () => {
                             </div>
                         </div>
 
-                        <!-- OTP Code Input -->
                         <div v-if="otpStatus === 'SENT'" class="flat-form-field animate-fade-in"
                             :class="{ 'is-invalid-field': authError && !isOtpValid() }">
                             <svg class="flat-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -532,12 +409,16 @@ const browseMoreProperties = () => {
                             </svg>
                             <div class="flat-field-labeled-stack">
                                 <span class="flat-field-top-label">Preferred Callback Window</span>
-                                <select v-model="preferredCallTime" class="flat-raw-input" style="cursor: pointer;">
+                                <select v-model="preferredCallTime" class="flat-raw-select">
                                     <option v-for="slot in CALL_TIME_SLOTS" :key="slot" :value="slot">
                                         {{ slot }}
                                     </option>
                                 </select>
                             </div>
+                            <svg class="flat-dropdown-indicator-arrow" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.5">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
                         </div>
 
                         <div class="flat-form-field"
@@ -574,7 +455,6 @@ const browseMoreProperties = () => {
                         </div>
                     </div>
                 </div>
-
             </div>
         </div>
     </div>

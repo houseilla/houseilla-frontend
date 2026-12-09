@@ -9,7 +9,7 @@ import {
     PRIVATE_SUBTYPE_OPTIONS,
     COMMERCIAL_SUBTYPE_OPTIONS,
     PRICING_UNIT_OPTIONS
-} from '../../../../models/sellWizardEnums';
+} from '../../../../models/propertyOptions';
 import type { Advertisement } from '@/models/advertisement';
 
 const emit = defineEmits<{

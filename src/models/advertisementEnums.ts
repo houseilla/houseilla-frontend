@@ -23,7 +23,7 @@ export const AdvertiserTypeLabels: Record<AdvertiserType, string> = {
 };
 
 export function getAdvertiserTypeLabel(value: number): string {
-    return AdvertiserTypeLabels[value as AdvertiserType] || 'UNKNOWN';
+  return AdvertiserTypeLabels[Number(value) as AdvertiserType] || 'UNKNOWN';
 }
 
 // 3. Advertisement Property Type (Master Discriminator)
@@ -47,8 +47,8 @@ export const AdvertisementPropertyTypeLabels: Record<AdvertisementPropertyType, 
   [AdvertisementPropertyType.WAREHOUSE]: 'Warehouse'
 };
 
-export function getPropertyTypeLabel(value: number): string {
-  return AdvertisementPropertyTypeLabels[value as AdvertisementPropertyType] || 'UNKNOWN';
+export function getPropertyTypeLabel(value: number, fallback = 'Property'): string {
+  return AdvertisementPropertyTypeLabels[Number(value) as AdvertisementPropertyType] || fallback;
 }
 
 // 4. Advertisement Purpose
@@ -64,13 +64,22 @@ export const AdvertisementPurposeLabels: Record<AdvertisementPurpose, string> = 
   [AdvertisementPurpose.LEASE]: 'Lease'
 };
 
+export function getPurposeShortLabel(value: number): string {
+  return AdvertisementPurposeLabels[Number(value) as AdvertisementPurpose] || '';
+}
+
+export function getPurposeForDisplay(value: number, fallback = ''): string {
+  const short = getPurposeShortLabel(value);
+  return short ? `For ${short}` : fallback;
+}
+
 // 5. Advertiser Contractual
 export enum AdvertiserContractual {
   FREE = 0,
   PREMIUM = 1
 }
 
-// 🌟 6. ADDED: Advertisement Status (Fixes the ts(2305) compilation error!)
+// 6. Advertisement Status
 export enum AdvertisementStatus {
   DRAFT = 0,
   ACTIVE = 1,
@@ -84,7 +93,7 @@ export const AdvertisementStatusLabels: Record<AdvertisementStatus, string> = {
 };
 
 export function getAdvertisementStatusLabel(value: number): string {
-  return AdvertisementStatusLabels[value as AdvertisementStatus] || 'UNKNOWN';
+  return AdvertisementStatusLabels[Number(value) as AdvertisementStatus] || 'UNKNOWN';
 }
 
 // 7. Advertisement Premium Status

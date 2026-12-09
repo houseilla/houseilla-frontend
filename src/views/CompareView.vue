@@ -2,17 +2,19 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { advertisementService } from '../services/advertisementService';
-import type {AdvertisementDetailDTO, AdvertisementImage } from '../models/advertisement';
+import type { AdvertisementDetailDTO } from '../models/advertisement';
 import {
-    AdvertisementPropertyType,
     AdvertisementPurpose,
     AdvertisementPremiumStatus,
-    AdvertisementVerificationStatus
+    AdvertisementVerificationStatus,
+    getPropertyTypeLabel,
+    getPurposeForDisplay
 } from '../models/advertisementEnums';
 import {
     usePropertySelection,
     MAX_COMPARE_ITEMS
 } from '../composables/usePropertySelection';
+import { buildImageSrc, formatDateLabel, formatIndianPrice, getPrimaryAreaSqFt } from '@/utils/propertyFormatters';
 
 const route = useRoute();
 const router = useRouter();
@@ -40,86 +42,6 @@ const propertyColWidth = computed<string>(() => {
     const count = Math.max(compareList.value.length, 1);
     return `calc((100% - 250px) / ${count})`;
 });
-
-const formatPropertyType = (type: AdvertisementPropertyType): string => {
-    switch (Number(type)) {
-        case AdvertisementPropertyType.PRIVATE_LAND: return 'Private Land';
-        case AdvertisementPropertyType.FLAT: return 'Flat';
-        case AdvertisementPropertyType.HOUSE: return 'House';
-        case AdvertisementPropertyType.OFFICE: return 'Office';
-        case AdvertisementPropertyType.SHOP: return 'Shop';
-        case AdvertisementPropertyType.COMMERCIAL_LAND: return 'Commercial Land';
-        case AdvertisementPropertyType.WAREHOUSE: return 'Warehouse';
-        default: return 'Property';
-    }
-};
-
-const formatPurposeLabel = (purpose: AdvertisementPurpose): string => {
-    switch (Number(purpose)) {
-        case AdvertisementPurpose.SALE: return 'For Sale';
-        case AdvertisementPurpose.RENT: return 'For Rent';
-        case AdvertisementPurpose.LEASE: return 'For Lease';
-        default: return '—';
-    }
-};
-
-const formatIndianPrice = (price: number, purpose: AdvertisementPurpose): string => {
-    const amount = Number(price || 0);
-    if (Number(purpose) !== AdvertisementPurpose.SALE) {
-        return `₹${amount.toLocaleString('en-IN')} / mo`;
-    }
-    if (amount >= 10000000) {
-        return `₹${(amount / 10000000).toFixed(2).replace(/\.00$/, '')} Cr`;
-    }
-    if (amount >= 100000) {
-        return `₹${(amount / 100000).toFixed(2).replace(/\.00$/, '')} Lakh`;
-    }
-    return `₹${amount.toLocaleString('en-IN')}`;
-};
-
-const formatDateLabel = (rawDate?: string): string => {
-    if (!rawDate) return '—';
-    const parsed = new Date(rawDate);
-    if (Number.isNaN(parsed.getTime())) return rawDate;
-    return parsed.toLocaleDateString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric'
-    });
-};
-
-const buildImageSrc = (img: AdvertisementImage): string => {
-    const raw = img.base64Data || img.file || '';
-    if (!raw) return '';
-    if (raw.startsWith('data:')) return raw;
-    return `data:${img.type || 'image/jpeg'};base64,${raw}`;
-};
-const getPrimaryAreaSqFt = (ad: AdvertisementDetailDTO): number | null => {
-    const type = Number(ad.propertyType);
-    if (type === AdvertisementPropertyType.FLAT && ad.flatDetail?.carpetArea) {
-        return Number(ad.flatDetail.carpetArea);
-    }
-    if (type === AdvertisementPropertyType.HOUSE) {
-        return Number(ad.houseDetail?.carpetArea || ad.houseDetail?.landArea || 0) || null;
-    }
-    if (
-        (type === AdvertisementPropertyType.PRIVATE_LAND ||
-            type === AdvertisementPropertyType.COMMERCIAL_LAND) &&
-        ad.landDetail?.landArea
-    ) {
-        return Number(ad.landDetail.landArea);
-    }
-    if (type === AdvertisementPropertyType.OFFICE && ad.officeDetail?.area) {
-        return Number(ad.officeDetail.area);
-    }
-    if (type === AdvertisementPropertyType.SHOP && ad.shopDetail?.area) {
-        return Number(ad.shopDetail.area);
-    }
-    if (type === AdvertisementPropertyType.WAREHOUSE && ad.warehouseDetail?.area) {
-        return Number(ad.warehouseDetail.area);
-    }
-    return null;
-};
 
 const getRatePerSqFt = (ad: AdvertisementDetailDTO): number | null => {
     const area = getPrimaryAreaSqFt(ad);
@@ -191,7 +113,55 @@ const allComparisonRows = computed<CompareRow[]>(() => {
     if (list.length === 0) return [];
 
     const rows: CompareRow[] = [
-                {
+        {
+            key: 'price',
+            section: 'FINANCIAL',
+            label: 'Asking Price',
+            values: list.map((ad) => formatIndianPrice(ad.price, ad.purpose)),
+            badges: list.map((ad) => (ad.id === lowestPriceId.value ? 'Lowest Price' : null))
+        },
+        {
+            key: 'ratePerSqFt',
+            section: 'FINANCIAL',
+            label: 'Rate per Sq. Ft.',
+            values: list.map((ad) => {
+                const rate = getRatePerSqFt(ad);
+                return rate ? `₹${rate.toLocaleString('en-IN')} / sq.ft` : '—';
+            }),
+            badges: list.map((ad) => (ad.id === bestRateId.value ? 'Best Value' : null))
+        },
+        {
+            key: 'estimatedEmi',
+            section: 'FINANCIAL',
+            label: 'Est. Monthly EMI (20 yr @ 8.5%)',
+            values: list.map((ad) => {
+                const emi = getEstimatedMonthlyEmi(ad);
+                return emi ? `₹${emi.toLocaleString('en-IN')} / mo` : '—';
+            })
+        },
+        {
+            key: 'primaryArea',
+            section: 'OVERVIEW',
+            label: 'Total Area',
+            values: list.map((ad) => {
+                const area = getPrimaryAreaSqFt(ad);
+                return area ? `${area.toLocaleString('en-IN')} sq.ft` : '—';
+            }),
+            badges: list.map((ad) => (ad.id === largestAreaId.value ? 'Largest Area' : null))
+        },
+        {
+            key: 'purposeType',
+            section: 'OVERVIEW',
+            label: 'Property & Purpose',
+            values: list.map((ad) => `${getPropertyTypeLabel(ad.propertyType)} · ${getPurposeForDisplay(ad.purpose)}`)
+        },
+        {
+            key: 'location',
+            section: 'OVERVIEW',
+            label: 'Locality & District',
+            values: list.map((ad) => [ad.areaName, ad.district, ad.pincode].filter(Boolean).join(', ') || '—')
+        },
+        {
             key: 'flatConfig',
             section: 'SPECS',
             label: 'Configuration (BHK)',
@@ -389,7 +359,7 @@ const loadCompareProperties = async () => {
         );
     } finally {
         isLoading.value = false;
-    } 
+    }
 };
 
 const removePropertyColumn = (ad: AdvertisementDetailDTO) => {
@@ -498,7 +468,7 @@ watch(() => route.query.ids, loadCompareProperties);
                 </button>
             </div>
 
-                        <!-- Fixed-250px First Column + Equal Percentage Property Columns -->
+            <!-- Fixed-250px First Column + Equal Percentage Property Columns -->
             <div v-else class="neomorphic-card-base compare-scroll-container animate-fade-in">
                 <table class="compare-matrix-table">
                     <colgroup>
@@ -530,11 +500,11 @@ watch(() => route.query.ids, loadCompareProperties);
                                                     <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
                                                     <polyline points="9 22 9 12 15 12 15 22"></polyline>
                                                 </svg>
-                                                <span>{{ formatPropertyType(ad.propertyType) }}</span>
+                                                <span>{{ getPropertyTypeLabel(ad.propertyType) }}</span>
                                             </div>
 
                                             <span class="purpose-corner-badge">
-                                                {{ formatPurposeLabel(ad.purpose) }}
+                                                {{ getPurposeForDisplay(ad.purpose) }}
                                             </span>
                                             <span v-if="ad.isVerified === AdvertisementVerificationStatus.VERIFIED"
                                                 class="verified-corner-badge">
@@ -557,14 +527,14 @@ watch(() => route.query.ids, loadCompareProperties);
                                         </div>
 
                                         <div class="property-title-line" style="margin-top: 3px; cursor: pointer;"
-                                            :title="`${formatPropertyType(ad.propertyType)} in ${ad.areaName}`"
+                                            :title="`${getPropertyTypeLabel(ad.propertyType)} in ${ad.areaName}`"
                                             @click="router.push(`/property/${ad.id}`)">
-                                            {{ formatPropertyType(ad.propertyType) }} in {{ ad.areaName }}
+                                            {{ getPropertyTypeLabel(ad.propertyType) }} in {{ ad.areaName }}
                                         </div>
 
                                         <div class="property-address-subline line-clamp-1" style="margin-top: 2px;">
                                             {{ ad.district || ad.areaName }}<span v-if="ad.pincode"> · {{ ad.pincode
-                                                }}</span>
+                                            }}</span>
                                         </div>
                                     </div>
 
@@ -766,6 +736,7 @@ watch(() => route.query.ids, loadCompareProperties);
 }
 
 @media (max-width: 768px) {
+
     .compare-first-col-track,
     .compare-sticky-col {
         width: 170px;

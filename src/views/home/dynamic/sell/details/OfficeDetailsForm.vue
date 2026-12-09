@@ -5,7 +5,7 @@ import {
     SessionKey,
     BUILDING_AREA_UNIT_OPTIONS,
     OFFICE_FURNISHED_OPTIONS
-} from '../../../../../models/sellWizardEnums';
+} from '../../../../../models/propertyOptions';
 import type { Advertisement, OfficeDetail } from '../../../../../models/advertisement';
 
 const emit = defineEmits<{

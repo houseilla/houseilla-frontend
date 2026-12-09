@@ -69,14 +69,9 @@ export const advertisementService = {
   },
   
   async searchAdvertisements(filters: PropertySearchFilters): Promise<PaginatedResponse<AdvertisementDetailDTO>> {
-    const response = await apiClient.get<PaginatedResponse<any>>(
-      API_ENDPOINTS.BASE_ADVERTISEMENTS,
-      {
-        params: filters,
-        paramsSerializer: {
-          indexes: null // Serializes arrays as ?types=0&types=2 instead of ?types[]=0
-        }
-      }
+    const response = await apiClient.post<PaginatedResponse<any>>(
+      `${API_ENDPOINTS.BASE_ADVERTISEMENTS}/search`,
+      filters
     );
     return {
       ...response.data,

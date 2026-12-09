@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { SessionKey } from '../models/sellWizardEnums';
+import { SessionKey } from '../models/propertyOptions';
 
 const apiClient = axios.create({
   timeout: 10000,
