@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
-import { advertisementService } from '../../../../../services/advertisementService';
+import { advertisementService } from '@/services/advertisementService';
 import {
     SessionKey,
     LAND_AREA_UNIT_OPTIONS,
     BUILDING_AREA_UNIT_OPTIONS,
-    ROAD_FACING_OPTIONS
-} from '../../../../../models/propertyOptions';
-import type { Advertisement, HouseDetail } from '../../../../../models/advertisement';
+    ROAD_FACING_OPTIONS,
+    ROAD_WIDTH_UNIT_OPTIONS,
+    RESIDENTIAL_FURNISHED_OPTIONS
+} from '@/models/propertyOptions';
+import { toSqFt, decomposeAreaFromSqFt } from '@/utils/propertyFormatters';
+import type { Advertisement, HouseDetail } from '@/models/advertisement';
+import AreaUnitInput from '@/components/forms/AreaUnitInput.vue';
+import FormSubmitSection from '@/components/forms/FormSubmitSection.vue';
 
 const emit = defineEmits<{
     (e: 'details-completed', payload: HouseDetail): void;
@@ -20,31 +25,49 @@ const localLandAreaValue = ref<number | null>(null);
 const localLandAreaUnit = ref<number>(1);
 const localCarpetAreaValue = ref<number | null>(null);
 const localCarpetAreaUnit = ref<number>(1);
+
+const localBedrooms = ref<number | null>(3);
+const localBathrooms = ref<number | null>(2);
+const localBalconies = ref<number>(1);
 const localFloors = ref<number | null>(1);
 const localNoOfParking = ref<number>(0);
+const localPropertyAge = ref<number>(0);
+const localFurnishingStatus = ref<string>('Semi-Furnished');
 const localRoadFacing = ref<string>('East');
-const localRoadWidth = ref<number | null>(null);
+const localBoundaryWall = ref<boolean>(false);
+
+const roadWidthUnitMultiplier = ref<number>(1);
+const localRoadWidthSlider = ref<number>(20);
 
 const validationError = ref<boolean>(false);
 const errorMessage = ref<string>('');
 const isSubmitting = ref<boolean>(false);
 
-const hydrateLandAreaFromSqFt = (totalSqFt: number) => {
-    if (!totalSqFt || totalSqFt <= 0) return;
+const activeRoadWidthUnit = computed(() =>
+    ROAD_WIDTH_UNIT_OPTIONS.find((u) => u.multiplierToFt === roadWidthUnitMultiplier.value) ||
+    ROAD_WIDTH_UNIT_OPTIONS[0]!
+);
 
-    if (totalSqFt % 43560 === 0) {
-        localLandAreaUnit.value = 43560;
-        localLandAreaValue.value = totalSqFt / 43560;
-    } else if (totalSqFt % 14400 === 0) {
-        localLandAreaUnit.value = 14400;
-        localLandAreaValue.value = totalSqFt / 14400;
-    } else if (totalSqFt % 720 === 0) {
-        localLandAreaUnit.value = 720;
-        localLandAreaValue.value = totalSqFt / 720;
-    } else {
-        localLandAreaUnit.value = 1;
-        localLandAreaValue.value = totalSqFt;
-    }
+const computedRoadWidthFt = computed<number>(() => {
+    if (!localRoadWidthSlider.value || localRoadWidthSlider.value <= 0) return 0;
+    return Math.round(localRoadWidthSlider.value * activeRoadWidthUnit.value.multiplierToFt);
+});
+
+const roadWidthPercent = computed<number>(() => {
+    const cfg = activeRoadWidthUnit.value;
+    return ((localRoadWidthSlider.value - cfg.min) / (cfg.max - cfg.min)) * 100;
+});
+
+const roadWidthReadout = computed<string>(() => {
+    if (!localRoadWidthSlider.value || localRoadWidthSlider.value <= 0) return 'Not specified';
+    const cfg = activeRoadWidthUnit.value;
+    return cfg.multiplierToFt === 1
+        ? `${localRoadWidthSlider.value} ft`
+        : `${localRoadWidthSlider.value} m (${computedRoadWidthFt.value} ft)`;
+});
+
+const handleRoadWidthUnitChange = () => {
+    localRoadWidthSlider.value = activeRoadWidthUnit.value.min;
 };
 
 onMounted(() => {
@@ -59,42 +82,38 @@ onMounted(() => {
         const parsedDetails: HouseDetail = JSON.parse(cachedDetails);
         if (parsedDetails.advertisementId === advertisementId.value) {
             houseDetailId.value = parsedDetails.id || 0;
-            hydrateLandAreaFromSqFt(parsedDetails.landArea);
+
+            const decomposedLand = decomposeAreaFromSqFt(parsedDetails.landArea);
+            if (decomposedLand) {
+                localLandAreaUnit.value = decomposedLand.unit;
+                localLandAreaValue.value = decomposedLand.value;
+            }
 
             if (parsedDetails.carpetArea && parsedDetails.carpetArea > 0) {
                 localCarpetAreaUnit.value = 1;
                 localCarpetAreaValue.value = parsedDetails.carpetArea;
             }
 
+            localBedrooms.value = parsedDetails.bedrooms ?? 3;
+            localBathrooms.value = parsedDetails.bathrooms ?? 2;
+            localBalconies.value = parsedDetails.balconies ?? 0;
             localFloors.value = parsedDetails.floors ?? 1;
             localNoOfParking.value = parsedDetails.noOfParking ?? 0;
+            localPropertyAge.value = parsedDetails.propertyAge ?? 0;
+            localFurnishingStatus.value = parsedDetails.furnishingStatus || 'Semi-Furnished';
             localRoadFacing.value = parsedDetails.roadFacing || 'East';
-            localRoadWidth.value = parsedDetails.roadWidth ?? null;
+            localBoundaryWall.value = Boolean(parsedDetails.boundaryWall);
+
+            if (parsedDetails.roadWidth && parsedDetails.roadWidth > 0) {
+                roadWidthUnitMultiplier.value = 1;
+                localRoadWidthSlider.value = Math.min(parsedDetails.roadWidth, 100);
+            }
         }
     }
 });
 
-const computedLandSqFt = computed<number>(() => {
-    if (!localLandAreaValue.value || localLandAreaValue.value <= 0) return 0;
-    return Math.round(localLandAreaValue.value * localLandAreaUnit.value);
-});
-
-const formattedLandSqFtReadout = computed<string>(() => {
-    const total = computedLandSqFt.value;
-    if (total <= 0) return '';
-    return `${total.toLocaleString('en-IN')} Sq. Ft.`;
-});
-
-const computedCarpetSqFt = computed<number>(() => {
-    if (!localCarpetAreaValue.value || localCarpetAreaValue.value <= 0) return 0;
-    return Math.round(localCarpetAreaValue.value * localCarpetAreaUnit.value);
-});
-
-const formattedCarpetSqFtReadout = computed<string>(() => {
-    const total = computedCarpetSqFt.value;
-    if (total <= 0) return '';
-    return `${total.toLocaleString('en-IN')} Sq. Ft.`;
-});
+const computedLandSqFt = computed<number>(() => toSqFt(localLandAreaValue.value, localLandAreaUnit.value));
+const computedCarpetSqFt = computed<number>(() => toSqFt(localCarpetAreaValue.value, localCarpetAreaUnit.value));
 
 const handleSaveHouseDetails = async () => {
     validationError.value = false;
@@ -105,40 +124,44 @@ const handleSaveHouseDetails = async () => {
         errorMessage.value = 'Missing valid Advertisement ID. Please complete Step 5 first.';
         return;
     }
-
     if (!localLandAreaValue.value || localLandAreaValue.value <= 0 || computedLandSqFt.value <= 0) {
         validationError.value = true;
         errorMessage.value = 'Please enter a valid plot / land area.';
         return;
     }
-
     if (!localCarpetAreaValue.value || localCarpetAreaValue.value <= 0 || computedCarpetSqFt.value <= 0) {
         validationError.value = true;
         errorMessage.value = 'Please enter a valid carpet area.';
         return;
     }
-
+    if (!localBedrooms.value || localBedrooms.value < 1) {
+        validationError.value = true;
+        errorMessage.value = 'Please enter the number of bedrooms (minimum 1).';
+        return;
+    }
+    if (!localBathrooms.value || localBathrooms.value < 1) {
+        validationError.value = true;
+        errorMessage.value = 'Please enter the number of bathrooms (minimum 1).';
+        return;
+    }
     if (!localFloors.value || localFloors.value < 1) {
         validationError.value = true;
         errorMessage.value = 'Please enter the total number of floors (minimum 1).';
         return;
     }
-
     if (localNoOfParking.value < 0) {
         validationError.value = true;
-        errorMessage.value = 'Number of 4-wheeler parkings cannot be negative (enter 0 if none).';
+        errorMessage.value = 'Number of 4-wheeler parkings cannot be negative.';
         return;
     }
-
     if (!localRoadFacing.value) {
         validationError.value = true;
         errorMessage.value = 'Please select the road-facing direction.';
         return;
     }
-
-    if (!localRoadWidth.value || localRoadWidth.value <= 0) {
+    if (computedRoadWidthFt.value <= 0) {
         validationError.value = true;
-        errorMessage.value = 'Please enter a valid approach road width in feet.';
+        errorMessage.value = 'Please specify the approach road width.';
         return;
     }
 
@@ -147,15 +170,22 @@ const handleSaveHouseDetails = async () => {
         advertisementId: advertisementId.value,
         landArea: computedLandSqFt.value,
         carpetArea: computedCarpetSqFt.value,
+        bedrooms: localBedrooms.value,
+        bathrooms: localBathrooms.value,
+        balconies: localBalconies.value || 0,
         floors: localFloors.value,
         noOfParking: localNoOfParking.value || 0,
         roadFacing: localRoadFacing.value,
-        roadWidth: Math.round(localRoadWidth.value)
+        roadWidth: computedRoadWidthFt.value,
+        propertyAge: localPropertyAge.value || 0,
+        furnishingStatus: localFurnishingStatus.value,
+        boundaryWall: localBoundaryWall.value
     };
 
     isSubmitting.value = true;
     try {
         const savedRecord = await advertisementService.saveHouseDetail(payload);
+        sessionStorage.setItem(SessionKey.PROPERTY_DETAILS, JSON.stringify(savedRecord));
         emit('details-completed', savedRecord);
     } catch (error: any) {
         validationError.value = true;
@@ -169,91 +199,63 @@ const handleSaveHouseDetails = async () => {
 <template>
     <div class="vertical-stack-form animate-fade-in">
 
-        <!-- ROW 1: PLOT / LAND AREA -->
-        <div class="vertical-input-group">
-            <div class="split-field-flex-wrapper">
-                <div class="flat-form-field split-primary-flex-cell"
-                    :class="{ 'is-invalid-field': validationError && (!localLandAreaValue || localLandAreaValue <= 0) }">
-                    <svg class="flat-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                        <line x1="3" y1="9" x2="21" y2="9"></line>
-                        <line x1="9" y1="21" x2="9" y2="9"></line>
-                    </svg>
-                    <div class="flat-field-labeled-stack">
-                        <span class="flat-field-top-label">Total Plot / Land Area</span>
-                        <input type="number" class="flat-raw-input" placeholder="e.g. 4"
-                            v-model.number="localLandAreaValue" min="0.01" step="any" />
-                    </div>
-                </div>
-
-                <div class="flat-form-field split-unit-flex-cell">
-                    <div class="flat-field-labeled-stack no-icon">
-                        <span class="flat-field-top-label">Unit</span>
-                        <select class="flat-raw-select" v-model="localLandAreaUnit">
-                            <option v-for="unit in LAND_AREA_UNIT_OPTIONS" :key="unit.multiplier"
-                                :value="unit.multiplier">
-                                {{ unit.label }}
-                            </option>
-                        </select>
-                    </div>
-                    <svg class="flat-dropdown-indicator-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.5">
-                        <polyline points="6 9 12 15 18 9"></polyline>
-                    </svg>
-                </div>
-            </div>
-
-            <span v-if="formattedLandSqFtReadout" class="live-conversion-readout animate-fade-in">
-                Standardized Land Area: <strong>{{ formattedLandSqFtReadout }}</strong>
-            </span>
-        </div>
+        <!-- 1. PLOT / LAND AREA (Katha -> Sq. Ft.) -->
+        <AreaUnitInput
+            v-model="localLandAreaValue"
+            v-model:unit-multiplier="localLandAreaUnit"
+            :unit-options="LAND_AREA_UNIT_OPTIONS"
+            label="Total Plot / Land Area"
+            readout-prefix="Standardized Land Area"
+            placeholder="e.g. 4"
+            :invalid="validationError && (!localLandAreaValue || localLandAreaValue <= 0)"
+        />
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- ROW 2: CARPET AREA -->
-        <div class="vertical-input-group">
-            <div class="split-field-flex-wrapper">
-                <div class="flat-form-field split-primary-flex-cell"
-                    :class="{ 'is-invalid-field': validationError && (!localCarpetAreaValue || localCarpetAreaValue <= 0) }">
-                    <svg class="flat-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-                        <polyline points="9 22 9 12 15 12 15 22"></polyline>
-                    </svg>
-                    <div class="flat-field-labeled-stack">
-                        <span class="flat-field-top-label">Carpet Area</span>
-                        <input type="number" class="flat-raw-input" placeholder="e.g. 1800"
-                            v-model.number="localCarpetAreaValue" min="1" step="any" />
-                    </div>
-                </div>
-
-                <div class="flat-form-field split-unit-flex-cell">
-                    <div class="flat-field-labeled-stack no-icon">
-                        <span class="flat-field-top-label">Unit</span>
-                        <select class="flat-raw-select" v-model="localCarpetAreaUnit">
-                            <option v-for="unit in BUILDING_AREA_UNIT_OPTIONS" :key="unit.multiplier"
-                                :value="unit.multiplier">
-                                {{ unit.label }}
-                            </option>
-                        </select>
-                    </div>
-                    <svg class="flat-dropdown-indicator-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.5">
-                        <polyline points="6 9 12 15 18 9"></polyline>
-                    </svg>
-                </div>
-            </div>
-
-            <span v-if="formattedCarpetSqFtReadout" class="live-conversion-readout animate-fade-in">
-                Standardized Carpet Area: <strong>{{ formattedCarpetSqFtReadout }}</strong>
-            </span>
-        </div>
+        <!-- 2. CARPET AREA -->
+        <AreaUnitInput
+            v-model="localCarpetAreaValue"
+            v-model:unit-multiplier="localCarpetAreaUnit"
+            :unit-options="BUILDING_AREA_UNIT_OPTIONS"
+            label="Carpet Area"
+            readout-prefix="Standardized Carpet Area"
+            placeholder="e.g. 1800"
+            icon-type="home"
+            :invalid="validationError && (!localCarpetAreaValue || localCarpetAreaValue <= 0)"
+        />
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- ROW 3: FLOORS & 4-WHEELER PARKINGS -->
+        <!-- 3. BEDROOMS, BATHROOMS & BALCONIES -->
         <div class="two-col-field-row">
+            <div class="flat-form-field"
+                :class="{ 'is-invalid-field': validationError && (!localBedrooms || localBedrooms < 1) }">
+                <div class="flat-field-labeled-stack no-icon">
+                    <span class="flat-field-top-label">Bedrooms (BHK)</span>
+                    <input type="number" class="flat-raw-input" placeholder="e.g. 3"
+                        v-model.number="localBedrooms" min="1" />
+                </div>
+            </div>
+
+            <div class="flat-form-field"
+                :class="{ 'is-invalid-field': validationError && (!localBathrooms || localBathrooms < 1) }">
+                <div class="flat-field-labeled-stack no-icon">
+                    <span class="flat-field-top-label">Bathrooms</span>
+                    <input type="number" class="flat-raw-input" placeholder="e.g. 2"
+                        v-model.number="localBathrooms" min="1" />
+                </div>
+            </div>
+        </div>
+
+        <div class="two-col-field-row">
+            <div class="flat-form-field">
+                <div class="flat-field-labeled-stack no-icon">
+                    <span class="flat-field-top-label">Balconies (0 if none)</span>
+                    <input type="number" class="flat-raw-input" placeholder="0"
+                        v-model.number="localBalconies" min="0" />
+                </div>
+            </div>
+
             <div class="flat-form-field"
                 :class="{ 'is-invalid-field': validationError && (!localFloors || localFloors < 1) }">
                 <div class="flat-field-labeled-stack no-icon">
@@ -262,7 +264,12 @@ const handleSaveHouseDetails = async () => {
                         v-model.number="localFloors" min="1" />
                 </div>
             </div>
+        </div>
 
+        <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
+
+        <!-- 4. PARKINGS & PROPERTY AGE -->
+        <div class="two-col-field-row">
             <div class="flat-form-field"
                 :class="{ 'is-invalid-field': validationError && localNoOfParking < 0 }">
                 <div class="flat-field-labeled-stack no-icon">
@@ -271,11 +278,81 @@ const handleSaveHouseDetails = async () => {
                         v-model.number="localNoOfParking" min="0" />
                 </div>
             </div>
+
+            <div class="flat-form-field">
+                <div class="flat-field-labeled-stack no-icon">
+                    <span class="flat-field-top-label">Property Age (Years, 0 for New)</span>
+                    <input type="number" class="flat-raw-input" placeholder="0"
+                        v-model.number="localPropertyAge" min="0" />
+                </div>
+            </div>
         </div>
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- ROW 4: ROAD FACING & APPROACH ROAD WIDTH -->
+        <!-- 5. FURNISHING STATUS -->
+        <div>
+            <span class="flat-section-caption-label">Furnishing Status</span>
+            <div class="borderless-flat-radio-row mobile-wrapping-radio-row">
+                <label v-for="status in RESIDENTIAL_FURNISHED_OPTIONS" :key="status" class="flat-radio-label-node"
+                    :class="{ 'is-active-node': localFurnishingStatus === status }">
+                    <input type="radio" name="houseFurnishingGroup" :value="status" v-model="localFurnishingStatus"
+                        class="hidden-radio-input" />
+                    <span class="custom-radio-dot"></span>
+                    <span class="label-caption-string">{{ status }}</span>
+                </label>
+            </div>
+        </div>
+
+        <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
+
+        <!-- 6. APPROACH ROAD WIDTH SLIDER (FT / METER) -->
+        <div class="vertical-input-group">
+            <div class="split-field-flex-wrapper">
+                <div class="split-primary-flex-cell">
+                    <div class="flex-between-row" style="margin-bottom: 10px;">
+                        <span class="flat-section-caption-label" style="margin-bottom: 0;">Approach Road Width</span>
+                        <span class="live-conversion-readout" style="font-weight: 800;">{{ roadWidthReadout }}</span>
+                    </div>
+
+                    <div class="dual-range-slider-wrapper">
+                        <div class="dual-range-track-bg"></div>
+                        <div class="dual-range-track-fill" :style="{ left: '0%', width: `${roadWidthPercent}%` }"></div>
+                        <input type="range" class="dual-range-input"
+                            :min="activeRoadWidthUnit.min"
+                            :max="activeRoadWidthUnit.max"
+                            :step="activeRoadWidthUnit.step"
+                            style="z-index: 3;"
+                            v-model.number="localRoadWidthSlider" />
+                    </div>
+
+                    <div class="flex-between-row" style="margin-top: 6px;">
+                        <span class="tile-sub-caption">{{ activeRoadWidthUnit.min }} {{ activeRoadWidthUnit.label }}</span>
+                        <span class="tile-sub-caption">{{ activeRoadWidthUnit.max }} {{ activeRoadWidthUnit.label }}</span>
+                    </div>
+                </div>
+
+                <div class="flat-form-field split-unit-flex-cell">
+                    <div class="flat-field-labeled-stack no-icon">
+                        <span class="flat-field-top-label">Unit</span>
+                        <select class="flat-raw-select" v-model.number="roadWidthUnitMultiplier"
+                            @change="handleRoadWidthUnitChange">
+                            <option v-for="u in ROAD_WIDTH_UNIT_OPTIONS" :key="u.label" :value="u.multiplierToFt">
+                                {{ u.label }}
+                            </option>
+                        </select>
+                    </div>
+                    <svg class="flat-dropdown-indicator-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.5">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </div>
+            </div>
+        </div>
+
+        <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
+
+        <!-- 7. ROAD FACING & BOUNDARY WALL -->
         <div class="two-col-field-row">
             <div class="flat-form-field split-unit-flex-cell"
                 :class="{ 'is-invalid-field': validationError && !localRoadFacing }">
@@ -293,39 +370,25 @@ const handleSaveHouseDetails = async () => {
                 </svg>
             </div>
 
-            <div class="flat-form-field"
-                :class="{ 'is-invalid-field': validationError && (!localRoadWidth || localRoadWidth <= 0) }">
-                <div class="flat-field-labeled-stack no-icon">
-                    <span class="flat-field-top-label">Approach Road Width (Feet)</span>
-                    <input type="number" class="flat-raw-input" placeholder="e.g. 20"
-                        v-model.number="localRoadWidth" min="1" />
+            <div class="vertical-input-group">
+                <span class="flat-section-caption-label">Plot Enclosure</span>
+                <div class="borderless-flat-radio-row">
+                    <label class="flat-radio-label-node" :class="{ 'is-active-node': localBoundaryWall }">
+                        <input type="checkbox" class="hidden-radio-input" v-model="localBoundaryWall" />
+                        <span class="custom-checkbox-square"></span>
+                        <span class="label-caption-string">Boundary Wall</span>
+                    </label>
                 </div>
             </div>
         </div>
 
-        <!-- VALIDATION ERROR -->
-        <div v-if="validationError" class="filter-vertical-row remove-bottom-gap">
-            <span class="flat-error-descriptor-text shake-error-cue">
-                {{ errorMessage }}
-            </span>
-        </div>
-
-        <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
-
-        <!-- SUBMIT BUTTON -->
-        <div class="flat-btn-row-wrapper">
-            <button @click="handleSaveHouseDetails" :disabled="isSubmitting" class="flat-full-width-action-btn"
-                type="button">
-                <svg class="flat-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-                    stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="9 11 12 14 22 4"></polyline>
-                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2h11"></path>
-                </svg>
-                <span class="btn-label-text">
-                    {{ isSubmitting ? 'Saving House Specifications...' : 'Save & Proceed to Media' }}
-                </span>
-            </button>
-        </div>
+        <FormSubmitSection
+            :validation-error="validationError"
+            :error-message="errorMessage"
+            :is-submitting="isSubmitting"
+            submitting-label="Saving House Specifications..."
+            @submit="handleSaveHouseDetails"
+        />
 
     </div>
 </template>

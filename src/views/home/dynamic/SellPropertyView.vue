@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
-import type { Advertisement, Advertiser } from '../../../models/advertisement.ts';
+import type { Advertisement, Advertiser, AdvertisementDetailDTO } from '../../../models/advertisement.ts';
 import { SessionKey, WizardStep, WIZARD_STEP_LIST } from '../../../models/propertyOptions.ts';
+import { AdvertisementPropertyType } from '../../../models/advertisementEnums.ts';
+import { advertisementService } from '../../../services/advertisementService.ts';
 import Step1Auth from './sell/Step1Auth.vue';
 import Step2Profile from './sell/Step2Profile.vue';
 import Step3SelectAction from './sell/Step3SelectAction.vue';
@@ -9,7 +11,6 @@ import Step4PropertyLocation from './sell/Step4PropertyLocation.vue';
 import Step5PropertyTypePurpose from './sell/Step5PropertyTypePurpose.vue';
 import Step6PropertyDetails from './sell/Step6PropertyDetails.vue';
 import Step7PhotosMedia from './sell/Step7PhotosMedia.vue';
-
 
 const currentStep = ref<WizardStep>(WizardStep.IDENTIFICATION);
 const maxStepUnlocked = ref<WizardStep>(WizardStep.IDENTIFICATION);
@@ -31,6 +32,28 @@ const advanceToStep = (nextStep: WizardStep) => {
     }
 };
 
+// --- Extract Polymorphic Property Detail from AdvertisementDetailDTO ---
+const extractPropertyDetailFromDTO = (dto: AdvertisementDetailDTO | null): Record<string, any> | null => {
+    if (!dto) return null;
+    switch (Number(dto.propertyType)) {
+        case AdvertisementPropertyType.PRIVATE_LAND:
+        case AdvertisementPropertyType.COMMERCIAL_LAND:
+            return dto.landDetail ?? null;
+        case AdvertisementPropertyType.FLAT:
+            return dto.flatDetail ?? null;
+        case AdvertisementPropertyType.HOUSE:
+            return dto.houseDetail ?? null;
+        case AdvertisementPropertyType.OFFICE:
+            return dto.officeDetail ?? null;
+        case AdvertisementPropertyType.SHOP:
+            return dto.shopDetail ?? null;
+        case AdvertisementPropertyType.WAREHOUSE:
+            return dto.warehouseDetail ?? null;
+        default:
+            return null;
+    }
+};
+
 // --- Core Event Dispatches & Routing Handlers ---
 const handleAuthSuccess = (payload: { advertiser: Advertiser; token: string }) => {
     sessionStorage.setItem(SessionKey.OTP_VERIFIED, 'true');
@@ -44,14 +67,32 @@ const handleProfileSuccess = (updatedAdvertiser: Advertiser) => {
     advanceToStep(WizardStep.SELECT_ACTION);
 };
 
-const handleActionSelected = (payload: { mode: 'NEW' | 'EXISTING'; advertisement: Advertisement | null }) => {
+const handleActionSelected = async (payload: { mode: 'NEW' | 'EXISTING'; advertisement: Advertisement | null }) => {
     advertisementOperation.value = payload.mode;
     sessionStorage.setItem(SessionKey.ADVERTISEMENT_OPERATION, payload.mode);
 
-    if (payload.mode === 'EXISTING' && payload.advertisement) {
+    if (payload.mode === 'EXISTING' && payload.advertisement?.id) {
         sessionStorage.setItem(SessionKey.ADVERTISEMENT, JSON.stringify(payload.advertisement));
+        sessionStorage.removeItem(SessionKey.PROPERTY_DETAILS);
+
+        try {
+            const fullDto = await advertisementService.getAdvertisementById(payload.advertisement.id);
+            const existingDetail = extractPropertyDetailFromDTO(fullDto);
+            if (existingDetail) {
+                sessionStorage.setItem(SessionKey.PROPERTY_DETAILS, JSON.stringify(existingDetail));
+            }
+        } catch (err) {
+            console.warn('Could not preload property details for edit; Step 6 will initialize empty.', err);
+        }
+
+        // Unlock all remaining wizard steps so user can jump directly to Step 6 or Step 7
+        maxStepUnlocked.value = WizardStep.PHOTOS_MEDIA;
+        sessionStorage.setItem(SessionKey.MAX_STEP, String(WizardStep.PHOTOS_MEDIA));
     } else {
         sessionStorage.removeItem(SessionKey.ADVERTISEMENT);
+        sessionStorage.removeItem(SessionKey.PROPERTY_DETAILS);
+        maxStepUnlocked.value = WizardStep.PROPERTY_LOCATION;
+        sessionStorage.setItem(SessionKey.MAX_STEP, String(WizardStep.PROPERTY_LOCATION));
     }
 
     advanceToStep(WizardStep.PROPERTY_LOCATION);
@@ -63,6 +104,13 @@ const handleLocationSuccess = (completedAdvertisement: Advertisement) => {
 };
 
 const handleTypePurposeSuccess = (completedPayload: Advertisement) => {
+    const prevRaw = sessionStorage.getItem(SessionKey.ADVERTISEMENT);
+    if (prevRaw) {
+        const prevAd = JSON.parse(prevRaw);
+        if (prevAd.propertyType !== undefined && Number(prevAd.propertyType) !== Number(completedPayload.propertyType)) {
+            sessionStorage.removeItem(SessionKey.PROPERTY_DETAILS);
+        }
+    }
     sessionStorage.setItem(SessionKey.ADVERTISEMENT, JSON.stringify(completedPayload));
     advanceToStep(WizardStep.PROPERTY_DETAILS);
 };
@@ -77,6 +125,8 @@ const handleStartNewListing = () => {
     sessionStorage.removeItem(SessionKey.PROPERTY_DETAILS);
     sessionStorage.removeItem(SessionKey.ADVERTISEMENT_OPERATION);
     advertisementOperation.value = null;
+    maxStepUnlocked.value = WizardStep.SELECT_ACTION;
+    sessionStorage.setItem(SessionKey.MAX_STEP, String(WizardStep.SELECT_ACTION));
     currentStep.value = WizardStep.SELECT_ACTION;
     sessionStorage.setItem(SessionKey.CURRENT_STEP, String(WizardStep.SELECT_ACTION));
 };

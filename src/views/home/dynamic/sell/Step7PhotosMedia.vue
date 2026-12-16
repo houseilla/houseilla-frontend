@@ -44,10 +44,6 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 const photoCount = computed(() => mediaItems.value.filter((m) => m.type.startsWith('image/')).length);
 const videoCount = computed(() => mediaItems.value.filter((m) => m.type.startsWith('video/')).length);
 
-const stripFileExtension = (filename: string): string => {
-    return filename.replace(/\.[^/.]+$/, '').trim();
-};
-
 onMounted(async () => {
     const cachedAd = sessionStorage.getItem(SessionKey.ADVERTISEMENT);
     if (cachedAd) {

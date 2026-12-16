@@ -135,6 +135,13 @@ export const OFFICE_FURNISHED_OPTIONS: string[] = [
   'Fully Furnished'
 ];
 
+export const RESIDENTIAL_FURNISHED_OPTIONS: string[] = [
+  'Unfurnished',
+  'Semi-Furnished',
+  'Fully Furnished'
+];
+
+
 export const PRIVATE_LAND_TYPE_OPTIONS: string[] = [
   'Vastu / Bastu',
   'Sali / Agricultural'
@@ -157,6 +164,22 @@ export const LAND_ROAD_WIDTH_FILTER_OPTIONS = [
   { value: 20, label: '20 ft & above' },
   { value: 30, label: '30 ft & above' }
 ];
+
+export const LAND_OWNERSHIP_OPTIONS: string[] = [
+  'Freehold',
+  'Leasehold (KMDA / HIDCO / Govt. / Other Authorities)',
+  'Co-operative'
+];
+
+export const SHOP_SUITABLE_FOR_OPTIONS: string[] = [
+  'Retail / Showroom',
+  'Clinic / Pharmacy',
+  'Cafe / Cloud Kitchen',
+  'Bank / ATM',
+  'Salon / Spa',
+  'Office / Coaching'
+];
+
 
 // --- Search Slider Configs & UI Timing ---
 export interface PurposeBudgetConfig {

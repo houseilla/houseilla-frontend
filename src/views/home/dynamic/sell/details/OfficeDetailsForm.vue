@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
-import { advertisementService } from '../../../../../services/advertisementService';
-import {
-    SessionKey,
-    BUILDING_AREA_UNIT_OPTIONS,
-    OFFICE_FURNISHED_OPTIONS
-} from '../../../../../models/propertyOptions';
-import type { Advertisement, OfficeDetail } from '../../../../../models/advertisement';
+import { advertisementService } from '@/services/advertisementService';
+import { SessionKey, BUILDING_AREA_UNIT_OPTIONS, OFFICE_FURNISHED_OPTIONS } from '@/models/propertyOptions';
+import { toSqFt } from '@/utils/propertyFormatters';
+import type { Advertisement, OfficeDetail } from '@/models/advertisement';
+import AreaUnitInput from '@/components/forms/AreaUnitInput.vue';
+import FormSubmitSection from '@/components/forms/FormSubmitSection.vue';
 
 const emit = defineEmits<{
     (e: 'details-completed', payload: OfficeDetail): void;
@@ -19,6 +18,13 @@ const localFloorNo = ref<number | null>(null);
 const localAreaValue = ref<number | null>(null);
 const localAreaUnit = ref<number>(1);
 const localFurnishedType = ref<string>('Semi-Furnished');
+const localCabins = ref<number>(0);
+const localWorkstations = ref<number>(0);
+const localParkings = ref<number>(0);
+const localWashroomAvailable = ref<boolean>(true);
+const localPantryAvailable = ref<boolean>(false);
+const localCentralAc = ref<boolean>(false);
+const localPowerBackup = ref<boolean>(true);
 
 const validationError = ref<boolean>(false);
 const errorMessage = ref<string>('');
@@ -38,6 +44,13 @@ onMounted(() => {
             officeDetailId.value = parsedDetails.id || 0;
             localFloorNo.value = parsedDetails.floorNo ?? null;
             localFurnishedType.value = parsedDetails.furnishedType || 'Semi-Furnished';
+            localCabins.value = parsedDetails.cabins ?? 0;
+            localWorkstations.value = parsedDetails.workstations ?? 0;
+            localParkings.value = parsedDetails.parkings ?? 0;
+            localWashroomAvailable.value = parsedDetails.washroomAvailable ?? true;
+            localPantryAvailable.value = Boolean(parsedDetails.pantryAvailable);
+            localCentralAc.value = Boolean(parsedDetails.centralAc);
+            localPowerBackup.value = parsedDetails.powerBackup ?? true;
 
             if (parsedDetails.area && parsedDetails.area > 0) {
                 localAreaUnit.value = 1;
@@ -47,16 +60,7 @@ onMounted(() => {
     }
 });
 
-const computedTotalSqFt = computed<number>(() => {
-    if (!localAreaValue.value || localAreaValue.value <= 0) return 0;
-    return Math.round(localAreaValue.value * localAreaUnit.value);
-});
-
-const formattedSqFtReadout = computed<string>(() => {
-    const total = computedTotalSqFt.value;
-    if (total <= 0) return '';
-    return `${total.toLocaleString('en-IN')} Sq. Ft.`;
-});
+const computedTotalSqFt = computed<number>(() => toSqFt(localAreaValue.value, localAreaUnit.value));
 
 const handleSaveOfficeDetails = async () => {
     validationError.value = false;
@@ -67,19 +71,16 @@ const handleSaveOfficeDetails = async () => {
         errorMessage.value = 'Missing valid Advertisement ID. Please complete Step 5 first.';
         return;
     }
-
     if (!localAreaValue.value || localAreaValue.value <= 0 || computedTotalSqFt.value <= 0) {
         validationError.value = true;
         errorMessage.value = 'Please enter a valid office area.';
         return;
     }
-
     if (localFloorNo.value === null || localFloorNo.value < 0) {
         validationError.value = true;
         errorMessage.value = 'Please enter a valid floor number (0 for Ground Floor).';
         return;
     }
-
     if (!localFurnishedType.value) {
         validationError.value = true;
         errorMessage.value = 'Please select the office furnishing status.';
@@ -91,12 +92,20 @@ const handleSaveOfficeDetails = async () => {
         advertisementId: advertisementId.value,
         floorNo: localFloorNo.value,
         area: computedTotalSqFt.value,
-        furnishedType: localFurnishedType.value
+        furnishedType: localFurnishedType.value,
+        cabins: localCabins.value || 0,
+        workstations: localWorkstations.value || 0,
+        parkings: localParkings.value || 0,
+        washroomAvailable: localWashroomAvailable.value,
+        pantryAvailable: localPantryAvailable.value,
+        centralAc: localCentralAc.value,
+        powerBackup: localPowerBackup.value
     };
 
     isSubmitting.value = true;
     try {
         const savedRecord = await advertisementService.saveOfficeDetail(payload);
+        sessionStorage.setItem(SessionKey.PROPERTY_DETAILS, JSON.stringify(savedRecord));
         emit('details-completed', savedRecord);
     } catch (error: any) {
         validationError.value = true;
@@ -109,62 +118,54 @@ const handleSaveOfficeDetails = async () => {
 
 <template>
     <div class="vertical-stack-form animate-fade-in">
-
-        <!-- ROW 1: OFFICE AREA -->
-        <div class="vertical-input-group">
-            <div class="split-field-flex-wrapper">
-                <div class="flat-form-field split-primary-flex-cell"
-                    :class="{ 'is-invalid-field': validationError && (!localAreaValue || localAreaValue <= 0) }">
-                    <svg class="flat-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                        <line x1="3" y1="9" x2="21" y2="9"></line>
-                        <line x1="9" y1="21" x2="9" y2="9"></line>
-                    </svg>
-                    <div class="flat-field-labeled-stack">
-                        <span class="flat-field-top-label">Office Carpet / Built-up Area</span>
-                        <input type="number" class="flat-raw-input" placeholder="e.g. 1500"
-                            v-model.number="localAreaValue" min="1" step="any" />
-                    </div>
-                </div>
-
-                <div class="flat-form-field split-unit-flex-cell">
-                    <div class="flat-field-labeled-stack no-icon">
-                        <span class="flat-field-top-label">Unit</span>
-                        <select class="flat-raw-select" v-model="localAreaUnit">
-                            <option v-for="unit in BUILDING_AREA_UNIT_OPTIONS" :key="unit.multiplier"
-                                :value="unit.multiplier">
-                                {{ unit.label }}
-                            </option>
-                        </select>
-                    </div>
-                    <svg class="flat-dropdown-indicator-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.5">
-                        <polyline points="6 9 12 15 18 9"></polyline>
-                    </svg>
-                </div>
-            </div>
-
-            <span v-if="formattedSqFtReadout" class="live-conversion-readout animate-fade-in">
-                Standardized Office Area: <strong>{{ formattedSqFtReadout }}</strong>
-            </span>
-        </div>
+        <AreaUnitInput v-model="localAreaValue" v-model:unit-multiplier="localAreaUnit"
+            :unit-options="BUILDING_AREA_UNIT_OPTIONS" label="Office Carpet / Built-up Area"
+            readout-prefix="Standardized Office Area" placeholder="e.g. 1500" :min="1"
+            :invalid="validationError && (!localAreaValue || localAreaValue <= 0)" />
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- ROW 2: FLOOR NUMBER -->
-        <div class="flat-form-field"
-            :class="{ 'is-invalid-field': validationError && (localFloorNo === null || localFloorNo < 0) }">
-            <div class="flat-field-labeled-stack no-icon">
-                <span class="flat-field-top-label">Floor Number (0 = Ground Floor)</span>
-                <input type="number" class="flat-raw-input" placeholder="e.g. 4"
-                    v-model.number="localFloorNo" min="0" />
+        <div class="two-col-field-row">
+            <div class="flat-form-field"
+                :class="{ 'is-invalid-field': validationError && (localFloorNo === null || localFloorNo < 0) }">
+                <div class="flat-field-labeled-stack no-icon">
+                    <span class="flat-field-top-label">Floor Number (0 = Ground Floor)</span>
+                    <input type="number" class="flat-raw-input" placeholder="e.g. 4" v-model.number="localFloorNo"
+                        min="0" />
+                </div>
+            </div>
+
+            <div class="flat-form-field">
+                <div class="flat-field-labeled-stack no-icon">
+                    <span class="flat-field-top-label">Reserved Parkings (0 if none)</span>
+                    <input type="number" class="flat-raw-input" placeholder="0" v-model.number="localParkings"
+                        min="0" />
+                </div>
             </div>
         </div>
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- ROW 3: FURNISHED TYPE -->
+        <div class="two-col-field-row">
+            <div class="flat-form-field">
+                <div class="flat-field-labeled-stack no-icon">
+                    <span class="flat-field-top-label">Private Cabins (0 if none)</span>
+                    <input type="number" class="flat-raw-input" placeholder="e.g. 2" v-model.number="localCabins"
+                        min="0" />
+                </div>
+            </div>
+
+            <div class="flat-form-field">
+                <div class="flat-field-labeled-stack no-icon">
+                    <span class="flat-field-top-label">Workstations / Seats (0 if none)</span>
+                    <input type="number" class="flat-raw-input" placeholder="e.g. 20" v-model.number="localWorkstations"
+                        min="0" />
+                </div>
+            </div>
+        </div>
+
+        <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
+
         <div>
             <span class="flat-section-caption-label">Furnishing Status</span>
             <div class="borderless-flat-radio-row mobile-wrapping-radio-row"
@@ -179,30 +180,36 @@ const handleSaveOfficeDetails = async () => {
             </div>
         </div>
 
-        <!-- VALIDATION ERROR -->
-        <div v-if="validationError" class="filter-vertical-row remove-bottom-gap">
-            <span class="flat-error-descriptor-text shake-error-cue">
-                {{ errorMessage }}
-            </span>
-        </div>
-
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- SUBMIT BUTTON -->
-        <div class="flat-btn-row-wrapper">
-            <button @click="handleSaveOfficeDetails" :disabled="isSubmitting" class="flat-full-width-action-btn"
-                type="button">
-                <svg class="flat-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-                    stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="9 11 12 14 22 4"></polyline>
-                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2h11"></path>
-                </svg>
-                <span class="btn-label-text">
-                    {{ isSubmitting ? 'Saving Office Specifications...' : 'Save & Proceed to Media' }}
-                </span>
-            </button>
+        <div class="vertical-input-group">
+            <span class="flat-section-caption-label">Facilities &amp; Utilities</span>
+            <div class="borderless-flat-radio-row mobile-wrapping-radio-row">
+                <label class="flat-radio-label-node" :class="{ 'is-active-node': localWashroomAvailable }">
+                    <input type="checkbox" class="hidden-radio-input" v-model="localWashroomAvailable" />
+                    <span class="custom-checkbox-square"></span>
+                    <span class="label-caption-string">Washroom Available</span>
+                </label>
+                <label class="flat-radio-label-node" :class="{ 'is-active-node': localPantryAvailable }">
+                    <input type="checkbox" class="hidden-radio-input" v-model="localPantryAvailable" />
+                    <span class="custom-checkbox-square"></span>
+                    <span class="label-caption-string">Pantry Available</span>
+                </label>
+                <label class="flat-radio-label-node" :class="{ 'is-active-node': localCentralAc }">
+                    <input type="checkbox" class="hidden-radio-input" v-model="localCentralAc" />
+                    <span class="custom-checkbox-square"></span>
+                    <span class="label-caption-string">Central AC</span>
+                </label>
+                <label class="flat-radio-label-node" :class="{ 'is-active-node': localPowerBackup }">
+                    <input type="checkbox" class="hidden-radio-input" v-model="localPowerBackup" />
+                    <span class="custom-checkbox-square"></span>
+                    <span class="label-caption-string">Power Backup</span>
+                </label>
+            </div>
         </div>
 
+        <FormSubmitSection :validation-error="validationError" :error-message="errorMessage"
+            :is-submitting="isSubmitting" submitting-label="Saving Office Specifications..."
+            @submit="handleSaveOfficeDetails" />
     </div>
-</template>
-
+</template> 

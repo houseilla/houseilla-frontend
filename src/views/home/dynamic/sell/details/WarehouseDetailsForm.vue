@@ -1,18 +1,28 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
-import { advertisementService } from '../../../../../services/advertisementService';
-import { SessionKey, BUILDING_AREA_UNIT_OPTIONS } from '../../../../../models/propertyOptions';
-import type { Advertisement, WarehouseDetail } from '../../../../../models/advertisement';
+import { advertisementService } from '@/services/advertisementService';
+import { SessionKey, BUILDING_AREA_UNIT_OPTIONS } from '@/models/propertyOptions';
+import { toSqFt } from '@/utils/propertyFormatters';
+import type { Advertisement, WarehouseDetail } from '@/models/advertisement';
+import AreaUnitInput from '@/components/forms/AreaUnitInput.vue';
+import FormSubmitSection from '@/components/forms/FormSubmitSection.vue';
 
-const emit = defineEmits<{
-    (e: 'details-completed', payload: WarehouseDetail): void;
-}>();
+const emit = defineEmits<{ (e: 'details-completed', payload: WarehouseDetail): void }>();
+
+const WAREHOUSE_ROOF_TYPES = ['RCC / Concrete', 'PEB / Metal Shed', 'Asbestos / Tin Shed'];
 
 const advertisementId = ref<number>(0);
 const warehouseDetailId = ref<number>(0);
 
 const localAreaValue = ref<number | null>(null);
 const localAreaUnit = ref<number>(1);
+const localRoofType = ref<string>('PEB / Metal Shed');
+const localCeilingHeight = ref<number | null>(null);
+const localApproachRoadWidth = ref<number | null>(null);
+const localUpgradeable = ref<boolean>(false);
+const localLoadingDock = ref<boolean>(false);
+const localThreePhasePower = ref<boolean>(true);
+const localFireSafetyNoc = ref<boolean>(false);
 
 const validationError = ref<boolean>(false);
 const errorMessage = ref<string>('');
@@ -30,6 +40,13 @@ onMounted(() => {
         const parsedDetails: WarehouseDetail = JSON.parse(cachedDetails);
         if (parsedDetails.advertisementId === advertisementId.value) {
             warehouseDetailId.value = parsedDetails.id || 0;
+            localRoofType.value = parsedDetails.roofType || 'PEB / Metal Shed';
+            localCeilingHeight.value = parsedDetails.ceilingHeight ?? null;
+            localApproachRoadWidth.value = parsedDetails.approachRoadWidth ?? null;
+            localUpgradeable.value = Boolean(parsedDetails.upgradeable);
+            localLoadingDock.value = Boolean(parsedDetails.loadingDock);
+            localThreePhasePower.value = parsedDetails.threePhasePower ?? true;
+            localFireSafetyNoc.value = Boolean(parsedDetails.fireSafetyNoc);
 
             if (parsedDetails.area && parsedDetails.area > 0) {
                 localAreaUnit.value = 1;
@@ -39,16 +56,7 @@ onMounted(() => {
     }
 });
 
-const computedTotalSqFt = computed<number>(() => {
-    if (!localAreaValue.value || localAreaValue.value <= 0) return 0;
-    return Math.round(localAreaValue.value * localAreaUnit.value);
-});
-
-const formattedSqFtReadout = computed<string>(() => {
-    const total = computedTotalSqFt.value;
-    if (total <= 0) return '';
-    return `${total.toLocaleString('en-IN')} Sq. Ft.`;
-});
+const computedTotalSqFt = computed<number>(() => toSqFt(localAreaValue.value, localAreaUnit.value));
 
 const handleSaveWarehouseDetails = async () => {
     validationError.value = false;
@@ -59,7 +67,6 @@ const handleSaveWarehouseDetails = async () => {
         errorMessage.value = 'Missing valid Advertisement ID. Please complete Step 5 first.';
         return;
     }
-
     if (!localAreaValue.value || localAreaValue.value <= 0 || computedTotalSqFt.value <= 0) {
         validationError.value = true;
         errorMessage.value = 'Please enter a valid warehouse / godown area.';
@@ -69,12 +76,20 @@ const handleSaveWarehouseDetails = async () => {
     const payload: WarehouseDetail = {
         id: warehouseDetailId.value,
         advertisementId: advertisementId.value,
-        area: computedTotalSqFt.value
+        area: computedTotalSqFt.value,
+        roofType: localRoofType.value || undefined,
+        ceilingHeight: localCeilingHeight.value && localCeilingHeight.value > 0 ? Math.round(localCeilingHeight.value) : undefined,
+        approachRoadWidth: localApproachRoadWidth.value && localApproachRoadWidth.value > 0 ? Math.round(localApproachRoadWidth.value) : undefined,
+        upgradeable: localUpgradeable.value,
+        loadingDock: localLoadingDock.value,
+        threePhasePower: localThreePhasePower.value,
+        fireSafetyNoc: localFireSafetyNoc.value
     };
 
     isSubmitting.value = true;
     try {
         const savedRecord = await advertisementService.saveWarehouseDetail(payload);
+        sessionStorage.setItem(SessionKey.PROPERTY_DETAILS, JSON.stringify(savedRecord));
         emit('details-completed', savedRecord);
     } catch (error: any) {
         validationError.value = true;
@@ -87,71 +102,74 @@ const handleSaveWarehouseDetails = async () => {
 
 <template>
     <div class="vertical-stack-form animate-fade-in">
+        <AreaUnitInput v-model="localAreaValue" v-model:unit-multiplier="localAreaUnit"
+            :unit-options="BUILDING_AREA_UNIT_OPTIONS" label="Warehouse / Godown Covered Area"
+            readout-prefix="Standardized Warehouse Area" placeholder="e.g. 5000" :min="1"
+            :invalid="validationError && (!localAreaValue || localAreaValue <= 0)" />
 
-        <!-- ROW 1: WAREHOUSE AREA -->
-        <div class="vertical-input-group">
-            <div class="split-field-flex-wrapper">
-                <div class="flat-form-field split-primary-flex-cell"
-                    :class="{ 'is-invalid-field': validationError && (!localAreaValue || localAreaValue <= 0) }">
-                    <svg class="flat-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                        <line x1="3" y1="9" x2="21" y2="9"></line>
-                        <line x1="9" y1="21" x2="9" y2="9"></line>
-                    </svg>
-                    <div class="flat-field-labeled-stack">
-                        <span class="flat-field-top-label">Warehouse / Godown Covered Area</span>
-                        <input type="number" class="flat-raw-input" placeholder="e.g. 5000"
-                            v-model.number="localAreaValue" min="1" step="any" />
-                    </div>
-                </div>
+        <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-                <div class="flat-form-field split-unit-flex-cell">
-                    <div class="flat-field-labeled-stack no-icon">
-                        <span class="flat-field-top-label">Unit</span>
-                        <select class="flat-raw-select" v-model="localAreaUnit">
-                            <option v-for="unit in BUILDING_AREA_UNIT_OPTIONS" :key="unit.multiplier"
-                                :value="unit.multiplier">
-                                {{ unit.label }}
-                            </option>
-                        </select>
-                    </div>
-                    <svg class="flat-dropdown-indicator-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.5">
-                        <polyline points="6 9 12 15 18 9"></polyline>
-                    </svg>
+        <div class="two-col-field-row">
+            <div class="flat-form-field split-unit-flex-cell">
+                <div class="flat-field-labeled-stack no-icon">
+                    <span class="flat-field-top-label">Roof Structure Type</span>
+                    <select class="flat-raw-select" v-model="localRoofType">
+                        <option v-for="rt in WAREHOUSE_ROOF_TYPES" :key="rt" :value="rt">{{ rt }}</option>
+                    </select>
                 </div>
+                <svg class="flat-dropdown-indicator-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2.5">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
             </div>
 
-            <span v-if="formattedSqFtReadout" class="live-conversion-readout animate-fade-in">
-                Standardized Warehouse Area: <strong>{{ formattedSqFtReadout }}</strong>
-            </span>
+            <div class="flat-form-field">
+                <div class="flat-field-labeled-stack no-icon">
+                    <span class="flat-field-top-label">Clear Ceiling Height (Feet, Optional)</span>
+                    <input type="number" class="flat-raw-input" placeholder="e.g. 24"
+                        v-model.number="localCeilingHeight" min="1" />
+                </div>
+            </div>
         </div>
 
-        <!-- VALIDATION ERROR -->
-        <div v-if="validationError" class="filter-vertical-row remove-bottom-gap">
-            <span class="flat-error-descriptor-text shake-error-cue">
-                {{ errorMessage }}
-            </span>
+        <div class="flat-form-field">
+            <div class="flat-field-labeled-stack no-icon">
+                <span class="flat-field-top-label">Approach Road Width for Truck Access (Feet, Optional)</span>
+                <input type="number" class="flat-raw-input" placeholder="e.g. 30"
+                    v-model.number="localApproachRoadWidth" min="1" />
+            </div>
         </div>
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- SUBMIT BUTTON -->
-        <div class="flat-btn-row-wrapper">
-            <button @click="handleSaveWarehouseDetails" :disabled="isSubmitting" class="flat-full-width-action-btn"
-                type="button">
-                <svg class="flat-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-                    stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="9 11 12 14 22 4"></polyline>
-                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2h11"></path>
-                </svg>
-                <span class="btn-label-text">
-                    {{ isSubmitting ? 'Saving Warehouse Specifications...' : 'Save & Proceed to Media' }}
-                </span>
-            </button>
+        <div class="vertical-input-group">
+            <span class="flat-section-caption-label">Infrastructure &amp; Compliance</span>
+            <div class="borderless-flat-radio-row mobile-wrapping-radio-row">
+                <label class="flat-radio-label-node" :class="{ 'is-active-node': localLoadingDock }">
+                    <input type="checkbox" class="hidden-radio-input" v-model="localLoadingDock" />
+                    <span class="custom-checkbox-square"></span>
+                    <span class="label-caption-string">Loading / Unloading Dock</span>
+                </label>
+                <label class="flat-radio-label-node" :class="{ 'is-active-node': localThreePhasePower }">
+                    <input type="checkbox" class="hidden-radio-input" v-model="localThreePhasePower" />
+                    <span class="custom-checkbox-square"></span>
+                    <span class="label-caption-string">3-Phase Power Supply</span>
+                </label>
+                <label class="flat-radio-label-node" :class="{ 'is-active-node': localFireSafetyNoc }">
+                    <input type="checkbox" class="hidden-radio-input" v-model="localFireSafetyNoc" />
+                    <span class="custom-checkbox-square"></span>
+                    <span class="label-caption-string">Fire Safety NOC</span>
+                </label>
+                <label class="flat-radio-label-node" :class="{ 'is-active-node': localUpgradeable }">
+                    <input type="checkbox" class="hidden-radio-input" v-model="localUpgradeable" />
+                    <span class="custom-checkbox-square"></span>
+                    <span class="label-caption-string">Expandable / Upgradeable</span>
+                </label>
+            </div>
         </div>
 
+        <FormSubmitSection :validation-error="validationError" :error-message="errorMessage"
+            :is-submitting="isSubmitting" submitting-label="Saving Warehouse Specifications..."
+            @submit="handleSaveWarehouseDetails" />
     </div>
 </template>
-
