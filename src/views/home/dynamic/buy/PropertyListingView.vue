@@ -6,6 +6,7 @@ import type { AdvertisementDetailDTO } from '../../../../models/advertisement';
 import {
     AdvertisementPremiumStatus,
     AdvertisementVerificationStatus,
+    AdvertiserType,
     getPropertyTypeLabel,
     getPurposeForDisplay
 } from '../../../../models/advertisementEnums';
@@ -64,6 +65,14 @@ const headerTitleText = computed<string>(() => {
     if (isVerifiedOnly.value) return `Verified Hub · ${totalElements.value} Properties`;
     return `${totalElements.value} Properties Found`;
 });
+
+const getShortRoleBadge = (type?: number | string): string => {
+    if (type === undefined || type === null || type === '') return '';
+    if (type === AdvertiserType.BROKER || type === 'BROKER') return 'BROKER';
+    if (type === AdvertiserType.BUILDER || type === 'BUILDER') return 'BUILDER';
+    if (type === AdvertiserType.INDIVIDUAL || type === 'INDIVIDUAL') return 'OWNER';
+    return '';
+};
 
 const visiblePageNumbers = computed<number[]>(() => {
     const total = totalPages.value;
@@ -329,15 +338,29 @@ watch(() => route.query, loadListings);
                                 {{ item.addressLine1 }}<span v-if="item.pincode"> - {{ item.pincode }}</span>
                             </div>
 
-                            <div v-if="item.advertiserName" class="property-address-subline line-clamp-1"
-                                style="margin-top: 2px; font-weight: 700; opacity: 0.78;">
-                                Listed by {{ item.advertiserName }}
-                            </div>
-
                             <p class="property-desc-snippet">
                                 {{ item.description || 'Verified listing on HouseiLLA.' }}
                             </p>
+
+                            <div v-if="item.advertiserName" class="property-card-footer">
+                                <div class="card-advertiser-left">
+                                    <span class="card-advertiser-avatar">
+                                        {{ item.advertiserName.trim().charAt(0) }}
+                                    </span>
+                                    <div class="card-advertiser-meta">
+                                        <span class="card-advertiser-caption">LISTED BY</span>
+                                        <span class="card-advertiser-name" :title="item.advertiserName">
+                                            {{ item.advertiserName }}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <span v-if="getShortRoleBadge(item.advertiserType)" class="card-advertiser-role-pill">
+                                    {{ getShortRoleBadge(item.advertiserType) }}
+                                </span>
+                            </div>
                         </div>
+
                     </div>
                 </div>
 

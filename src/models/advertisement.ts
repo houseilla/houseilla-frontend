@@ -146,4 +146,5 @@ export interface AdvertisementDetailDTO extends Advertisement {
   warehouseDetail?: WarehouseDetail | null;
   coverImage?: AdvertisementImage | null;
   advertiserName?: string | null;
+  advertiserType?: number;
 }

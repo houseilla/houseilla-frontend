@@ -912,6 +912,7 @@ div.flat-textarea-container.is-invalid-textarea {
   height: 165px;
   background-color: rgba(0, 0, 0, 0.04);
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 [data-theme="dark"] .property-cover-frame {
@@ -938,6 +939,11 @@ div.flat-textarea-container.is-invalid-textarea {
   font-weight: 700;
 }
 
+.placeholder-home-svg {
+  width: 26px;
+  height: 26px;
+}
+
 /* Top-Left Badges Row (Solid Golden Crown + Solid Theme-Blue Verified Shield) */
 .top-left-badges-stack {
   position: absolute;
@@ -949,12 +955,24 @@ div.flat-textarea-container.is-invalid-textarea {
   z-index: 4;
 }
 
-.top-left-crown-badge {
+.top-left-crown-badge,
+.top-left-verified-shield {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #c88a1e;
+  height: 28px;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+}
+
+.top-left-crown-badge svg,
+.top-left-verified-shield svg {
+  height: 28px;
+  width: auto;
+  display: block;
+}
+
+.top-left-crown-badge {
+  color: #c88a1e;
 }
 
 [data-theme="dark"] .top-left-crown-badge {
@@ -963,11 +981,7 @@ div.flat-textarea-container.is-invalid-textarea {
 }
 
 .top-left-verified-shield {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   color: var(--accent-color);
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
 }
 
 [data-theme="dark"] .top-left-verified-shield {
@@ -1001,15 +1015,12 @@ div.flat-textarea-container.is-invalid-textarea {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
-.placeholder-home-svg {
-  width: 26px;
-  height: 26px;
-}
-
+/* Card Body & Details */
 .property-card-body {
   padding: 14px;
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: 5px;
 }
 
@@ -1048,6 +1059,89 @@ div.flat-textarea-container.is-invalid-textarea {
   overflow: hidden;
 }
 
+/* Bottom Advertiser Footer Row Separated by Horizontal Rule */
+.property-card-footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-theme="dark"] .property-card-footer {
+  border-top-color: rgba(255, 255, 255, 0.09);
+}
+
+.card-advertiser-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.card-advertiser-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background-color: var(--accent-color);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  text-transform: uppercase;
+}
+
+.card-advertiser-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.card-advertiser-caption {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-color);
+  opacity: 0.5;
+  line-height: 1.15;
+}
+
+.card-advertiser-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+
+.card-advertiser-role-pill {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1.2px solid rgba(0, 119, 182, 0.38);
+  background-color: rgba(0, 119, 182, 0.07);
+  color: var(--accent-color);
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .card-advertiser-role-pill {
+  border-color: rgba(0, 180, 216, 0.42);
+  background-color: rgba(0, 180, 216, 0.1);
+}
+
+/* Pagination Bar */
 .pagination-bar-row {
   display: flex;
   align-items: center;
