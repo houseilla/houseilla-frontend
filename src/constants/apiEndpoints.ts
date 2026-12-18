@@ -17,7 +17,13 @@ export const API_ENDPOINTS = {
   ADVERTISEMENT_IMAGES: (advertisementId: number) => `${API_BASE_URL}/advertisements/${advertisementId}/images`,
   DELETE_ADVERTISEMENT_IMAGE: (fileId: number) => `${API_BASE_URL}/advertisements/images/${fileId}`,
 
-  ENQUIRIES: `${API_BASE_URL}/enquiries`
+  ENQUIRIES: `${API_BASE_URL}/enquiries` ,
+
+  BASE_WISHLIST: `${API_BASE_URL}/wishlist`,
+  WISHLIST_IDS: `${API_BASE_URL}/wishlist/ids`,
+  WISHLIST_TOGGLE: (advertisementId: number) => `${API_BASE_URL}/wishlist/${advertisementId}/toggle`,
+  WISHLIST_ITEM: (advertisementId: number) => `${API_BASE_URL}/wishlist/${advertisementId}`,
+
 
 
 };

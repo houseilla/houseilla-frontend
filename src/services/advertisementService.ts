@@ -53,7 +53,8 @@ const normalizeAdvertisementPayload = (payload: any): AdvertisementDetailDTO => 
       shopDetail: payload.shopDetail ?? null,
       warehouseDetail: payload.warehouseDetail ?? null,
       coverImage: payload.coverImage ?? null,
-      advertiserName: payload.advertiserName ?? null
+      advertiserName: payload.advertiserName ?? null,
+      advertiserType: payload.advertiserType ?? null
     };
   }
   return normalizedBase;

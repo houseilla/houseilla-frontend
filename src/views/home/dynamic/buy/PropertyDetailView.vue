@@ -17,6 +17,7 @@ import UniversalMapModal from '../../../../components/map/UniversalMapModal.vue'
 
 import { fetchPhotonCoordinates } from '../../../../services/locationService';
 import { formatCompactRupees, formatDateLabel, formatIndianPrice } from '@/utils/propertyFormatters.ts';
+import { useWishlist } from '@/composables/useWishlist.ts';
 
 
 const route = useRoute();
@@ -29,6 +30,8 @@ const property = ref<AdvertisementDetailDTO | null>(null);
 const mediaList = ref<AdvertisementImage[]>([]);
 
 const propertyId = computed<number>(() => Number(route.params.id) || 0);
+
+const { isWishlisted, loadWishlistIds, toggleWishlist } = useWishlist();
 
 // --- Interactive Home Loan EMI Calculator State ---
 const downPaymentPercent = ref<number>(20);
@@ -233,7 +236,7 @@ const propertySpecs = computed<Array<{ label: string; value: string }>>(() => {
             { label: 'Bathrooms', value: d.bathrooms != null ? String(d.bathrooms) : '—' },
             { label: 'Land Area', value: d.landArea ? `${d.landArea.toLocaleString('en-IN')} sq.ft` : '—' },
             { label: 'Carpet Area', value: d.carpetArea ? `${d.carpetArea.toLocaleString('en-IN')} sq.ft` : '—' },
-            { label: 'Total Floors', value: d.floors != null ? String(d.floors) : '—' },
+            { label: 'House Structure', value: d.houseStructure || '—' },
             { label: 'Furnishing Status', value: d.furnishingStatus || '—' },
             { label: 'Parking Slots', value: String(d.noOfParking ?? 0) },
             { label: 'Road Facing', value: d.roadFacing || '—' },
@@ -356,7 +359,11 @@ const goBack = () => {
     }
 };
 
-onMounted(loadPropertyDetails);
+onMounted(() => {
+    loadPropertyDetails();
+    loadWishlistIds();
+});
+
 onUnmounted(destroyInlineMap);
 watch(() => route.params.id, loadPropertyDetails);
 </script>
@@ -373,8 +380,8 @@ watch(() => route.params.id, loadPropertyDetails);
                             isLoading
                                 ? 'Loading Property...'
                                 : property
-                                  ? `${getPropertyTypeLabel(property.propertyType)} in ${property.areaName}`
-                                  : 'Property Details'
+                                    ? `${getPropertyTypeLabel(property.propertyType)} in ${property.areaName}`
+                                    : 'Property Details'
                         }}
                     </h1>
                     <p v-if="property" class="listings-subtitle-text">
@@ -384,8 +391,8 @@ watch(() => route.params.id, loadPropertyDetails);
                 </div>
 
                 <button type="button" @click="goBack" class="universal-back-arrow-btn" title="Back">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                        stroke-linecap="round" stroke-linejoin="round">
                         <line x1="19" y1="12" x2="5" y2="12"></line>
                         <polyline points="12 19 5 12 12 5"></polyline>
                     </svg>
@@ -410,14 +417,10 @@ watch(() => route.params.id, loadPropertyDetails);
 
                 <!-- 1. Reusable Uncropped Image Slider Card -->
                 <div class="neomorphic-card-base" style="padding: 18px; border-radius: 16px;">
-                    <PropertyImageSlider
-                        :media="mediaList"
+                    <PropertyImageSlider :media="mediaList"
                         :alt-text="`${getPropertyTypeLabel(property.propertyType)} in ${property.areaName}`"
-                        height="420px"
-                        fit-mode="contain"
-                        :show-thumbnails="true"
-                        :placeholder-label="`No Photos for This ${getPropertyTypeLabel(property.propertyType)}`"
-                    />
+                        height="420px" fit-mode="contain" :show-thumbnails="true"
+                        :placeholder-label="`No Photos for This ${getPropertyTypeLabel(property.propertyType)}`" />
                 </div>
 
                 <!-- 2. Price & Primary Action Bar -->
@@ -439,21 +442,31 @@ watch(() => route.params.id, loadPropertyDetails);
 
                         <div style="font-size: 13.5px; font-weight: 600; opacity: 0.72; margin-top: 4px;">
                             <span v-if="property.propertyNumber">#{{ property.propertyNumber }}, </span>
-                            {{ property.addressLine1 }}<span v-if="property.addressLine2">, {{ property.addressLine2 }}</span>,
+                            {{ property.addressLine1 }}<span v-if="property.addressLine2">, {{ property.addressLine2
+                            }}</span>,
                             {{ property.areaName }}<span v-if="property.district">, {{ property.district }}</span>
                             <span v-if="property.pincode"> - {{ property.pincode }}</span>
                         </div>
                     </div>
 
                     <div style="display: flex; flex-wrap: wrap; gap: 12px;">
-                        <button type="button"
-                            @click="toggleSelectListing(property)"
+                        <button type="button" @click="toggleWishlist(property)" class="wishlist-detail-action-btn"
+                            :class="{ 'is-wishlisted': isWishlisted(property.id) }">
+                            <svg width="16" height="16" viewBox="0 0 24 24"
+                                :fill="isWishlisted(property.id) ? 'currentColor' : 'none'" stroke="currentColor"
+                                stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <path
+                                    d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z">
+                                </path>
+                            </svg>
+                            <span>{{ isWishlisted(property.id) ? 'Saved' : 'Save' }}</span>
+                        </button>
+                        <button type="button" @click="toggleSelectListing(property)"
                             style="height: 46px; padding: 0 20px; border-radius: 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; border: 1.5px solid var(--text-color); background: transparent; color: var(--text-color);">
                             {{ isSelected(property.id) ? '✓ Selected' : '+ Select' }}
                         </button>
 
-                        <button type="button"
-                            @click="enquireNow"
+                        <button type="button" @click="enquireNow"
                             style="height: 46px; padding: 0 24px; border-radius: 12px; font-size: 13.5px; font-weight: 800; cursor: pointer; border: none; background: var(--accent-color); color: #ffffff;">
                             Enquire Now
                         </button>
@@ -499,7 +512,7 @@ watch(() => route.params.id, loadPropertyDetails);
                         <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">Property Type</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
-                                {{ getPropertyTypeLabel(property.propertyType) }} 
+                                {{ getPropertyTypeLabel(property.propertyType) }}
                             </div>
                         </div>
 
@@ -520,7 +533,8 @@ watch(() => route.params.id, loadPropertyDetails);
                         <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.16);">
                             <div class="flat-field-top-label">District &amp; PIN</div>
                             <div style="font-size: 14px; font-weight: 700; margin-top: 3px;">
-                                {{ property.district || '—' }}<span v-if="property.pincode"> ({{ property.pincode }})</span>
+                                {{ property.district || '—' }}<span v-if="property.pincode"> ({{ property.pincode
+                                }})</span>
                             </div>
                         </div>
 
@@ -551,7 +565,8 @@ watch(() => route.params.id, loadPropertyDetails);
                 </div>
                 <!-- 6. Free OpenStreetMap + Leaflet Location Card -->
                 <div class="neomorphic-card-base" style="padding: 24px; border-radius: 16px;">
-                    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px;">
+                    <div
+                        style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px;">
                         <div>
                             <h2 style="font-size: 16px; font-weight: 800; margin: 0;">
                                 Location &amp; Neighbourhood Map
@@ -561,8 +576,8 @@ watch(() => route.params.id, loadPropertyDetails);
                             </p>
                         </div>
 
-                        <button type="button" @click="isFullMapOpen = true"
-                            class="filter-chip-pill" style="cursor: pointer; padding: 7px 14px; border: none;">
+                        <button type="button" @click="isFullMapOpen = true" class="filter-chip-pill"
+                            style="cursor: pointer; padding: 7px 14px; border: none;">
                             Expand Full Map ↗
                         </button>
                     </div>
@@ -570,23 +585,20 @@ watch(() => route.params.id, loadPropertyDetails);
                     <div id="property-detail-leaflet-map" class="houseilla-inline-map-frame"></div>
                 </div>
 
-                <UniversalMapModal
-                    :isOpen="isFullMapOpen"
-                    :latitude="resolvedCoords.lat"
-                    :longitude="resolvedCoords.lng"
-                    :readOnly="true"
-                    @close="isFullMapOpen = false"
-                />
+                <UniversalMapModal :isOpen="isFullMapOpen" :latitude="resolvedCoords.lat"
+                    :longitude="resolvedCoords.lng" :readOnly="true" @close="isFullMapOpen = false" />
 
                 <!-- 7. Interactive Home Loan EMI Calculator (Shown for Sale Properties) -->
                 <div v-if="isForSale" class="neomorphic-card-base" style="padding: 24px; border-radius: 16px;">
-                    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px;">
+                    <div
+                        style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px;">
                         <div>
                             <h2 style="font-size: 16px; font-weight: 800; margin: 0;">
                                 Home Loan EMI Calculator
                             </h2>
                             <p class="listings-subtitle-text" style="margin-top: 3px;">
-                                Estimate monthly EMI based on {{ formatIndianPrice(property.price, property.purpose) }} asking price
+                                Estimate monthly EMI based on {{ formatIndianPrice(property.price, property.purpose) }}
+                                asking price
                             </p>
                         </div>
                         <span class="filter-chip-pill">
@@ -598,24 +610,24 @@ watch(() => route.params.id, loadPropertyDetails);
                         <div class="flat-form-field">
                             <div class="flat-field-labeled-stack no-icon">
                                 <span class="flat-field-top-label">Down Payment ({{ downPaymentPercent }}%)</span>
-                                <input type="number" min="0" max="90" step="5"
-                                    v-model.number="downPaymentPercent" class="flat-raw-input" />
+                                <input type="number" min="0" max="90" step="5" v-model.number="downPaymentPercent"
+                                    class="flat-raw-input" />
                             </div>
                         </div>
 
                         <div class="flat-form-field">
                             <div class="flat-field-labeled-stack no-icon">
                                 <span class="flat-field-top-label">Interest Rate (% p.a.)</span>
-                                <input type="number" min="1" max="20" step="0.1"
-                                    v-model.number="interestRate" class="flat-raw-input" />
+                                <input type="number" min="1" max="20" step="0.1" v-model.number="interestRate"
+                                    class="flat-raw-input" />
                             </div>
                         </div>
 
                         <div class="flat-form-field">
                             <div class="flat-field-labeled-stack no-icon">
                                 <span class="flat-field-top-label">Loan Tenure (Years)</span>
-                                <input type="number" min="1" max="30" step="1"
-                                    v-model.number="loanTenureYears" class="flat-raw-input" />
+                                <input type="number" min="1" max="30" step="1" v-model.number="loanTenureYears"
+                                    class="flat-raw-input" />
                             </div>
                         </div>
                     </div>
@@ -623,7 +635,8 @@ watch(() => route.params.id, loadPropertyDetails);
                     <div class="tiles-four-col-grid">
                         <div style="padding: 14px; border-radius: 12px; border: 1.5px solid var(--accent-color);">
                             <div class="flat-field-top-label">Monthly EMI</div>
-                            <div style="font-size: 18px; font-weight: 800; color: var(--accent-color); margin-top: 4px;">
+                            <div
+                                style="font-size: 18px; font-weight: 800; color: var(--accent-color); margin-top: 4px;">
                                 ₹{{ emiBreakdown.monthlyEmi.toLocaleString('en-IN') }}
                             </div>
                         </div>
@@ -655,7 +668,8 @@ watch(() => route.params.id, loadPropertyDetails);
                 <div class="neomorphic-card-base"
                     style="padding: 24px; border-radius: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;">
                     <div style="display: flex; align-items: center; gap: 14px;">
-                        <div class="tile-icon-avatar" style="width: 48px; height: 48px; border-radius: 50%; font-size: 16px; font-weight: 800;">
+                        <div class="tile-icon-avatar"
+                            style="width: 48px; height: 48px; border-radius: 50%; font-size: 16px; font-weight: 800;">
                             {{ advertiserInitials }}
                         </div>
 

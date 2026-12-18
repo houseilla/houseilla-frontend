@@ -1,6 +1,11 @@
 <script setup lang="ts">
+import { useWishlist } from '@/composables/useWishlist';
 import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router';
 
+
+const router = useRouter();
+const { wishlistCount, loadWishlistIds } = useWishlist();
 const isDarkMode = ref(false)
 
 onMounted(() => {
@@ -9,6 +14,7 @@ onMounted(() => {
     isDarkMode.value = true
     document.documentElement.setAttribute('data-theme', 'dark')
   }
+  loadWishlistIds();
 })
 
 const toggleTheme = () => {
@@ -21,11 +27,25 @@ const toggleTheme = () => {
 
 <template>
   <header class="main-header">
-    <div class="logo-area">
+    <div class="logo-area" @click="router.push('/')" style="cursor: pointer;">
       <img src="/logo.png" alt="Houseilla Logo" class="brand-logo-metallic">
     </div>
 
     <div class="header-controls">
+      <button type="button" class="phone-link" title="My Wishlist" @click="router.push('/wishlist')">
+        <svg class="header-svg-vector" viewBox="0 0 24 24" :fill="wishlistCount > 0 ? '#e11d48' : 'none'"
+          :stroke="wishlistCount > 0 ? '#e11d48' : 'currentColor'" stroke-width="2.2" stroke-linecap="round"
+          stroke-linejoin="round">
+          <path
+            d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+        </svg>
+        <span>Wishlist</span>
+        <span v-if="wishlistCount > 0"
+          style="background: #e11d48; color: #fff; font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 999px;">
+          {{ wishlistCount }}
+        </span>
+      </button>
+
       <a href="tel:+918777365360" class="phone-link" title="Phone Button">
         <svg class="header-svg-vector" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round">
@@ -103,6 +123,8 @@ const toggleTheme = () => {
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
+  border: none;
+  cursor: pointer;
   text-decoration: none;
   color: var(--text-color);
   font-weight: 700;
@@ -113,6 +135,7 @@ const toggleTheme = () => {
   white-space: nowrap;
   transition: var(--transition-smooth);
 }
+
 
 .phone-link:active {
   box-shadow: var(--neomorphic-inset);

@@ -22,6 +22,10 @@ import {
 } from '../../../../composables/usePropertySelection';
 import { usePropertySearch } from '../../../../composables/usePropertySearch';
 
+import { useWishlist } from '../../../../composables/useWishlist';
+const { isWishlisted, loadWishlistIds, toggleWishlist } = useWishlist();
+
+
 const route = useRoute();
 const router = useRouter();
 
@@ -146,7 +150,11 @@ const goToPage = (zeroBasedPage: number) => {
 
 const openPropertyDetails = (propertyId: number) => router.push(`/property/${propertyId}`);
 
-onMounted(loadListings);
+onMounted(() => {
+    loadListings();
+    loadWishlistIds();
+});
+
 watch(() => route.query, loadListings);
 </script>
 <template>
@@ -326,8 +334,24 @@ watch(() => route.query, loadListings);
                         </div>
 
                         <div class="property-card-body">
-                            <div class="property-price-headline">
-                                {{ formatIndianPrice(item.price, item.purpose) }}
+                            <div class="property-price-row">
+                                <div class="property-price-headline">
+                                    {{ formatIndianPrice(item.price, item.purpose) }}
+                                </div>
+
+                                <button type="button" class="wishlist-heart-btn"
+                                    :class="{ 'is-wishlisted': isWishlisted(item.id) }"
+                                    :title="isWishlisted(item.id) ? 'Remove from Wishlist' : 'Save to Wishlist'"
+                                    :aria-label="isWishlisted(item.id) ? 'Remove from Wishlist' : 'Save to Wishlist'"
+                                    @click.stop="toggleWishlist(item)">
+                                    <svg width="16" height="16" viewBox="0 0 24 24"
+                                        :fill="isWishlisted(item.id) ? 'currentColor' : 'none'" stroke="currentColor"
+                                        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path
+                                            d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z">
+                                        </path>
+                                    </svg>
+                                </button>
                             </div>
 
                             <div class="property-title-line">

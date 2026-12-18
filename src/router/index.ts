@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import HomeView from '../views/home/HomeView.vue' // Imports your new middle section
+import HomeView from '../views/home/HomeView.vue'
 import PropertyListingView from '../views/home/dynamic/buy/PropertyListingView.vue'
 import PropertyDetailView from '../views/home/dynamic/buy/PropertyDetailView.vue'
 
@@ -30,8 +30,12 @@ const router = createRouter({
       path: '/compare',
       name: 'compare',
       component: () => import('../views/CompareView.vue')
+    },
+    {
+      path: '/wishlist',
+      name: 'wishlist',
+      component: () => import('../views/WishlistView.vue')
     }
-
   ]
 })
 
