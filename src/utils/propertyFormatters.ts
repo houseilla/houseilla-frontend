@@ -1,6 +1,50 @@
-import { AdvertisementPropertyType, AdvertisementPurpose } from '@/models/advertisementEnums';
+import { AdvertisementPropertyType, AdvertisementPurpose, getPropertyTypeLabel, getPurposeForDisplay } from '@/models/advertisementEnums';
 import type { AdvertisementDetailDTO, AdvertisementImage } from '@/models/advertisement';
 import type { PurposeBudgetConfig, AreaUnitSliderConfig } from '@/models/propertyOptions';
+
+const formatLandAreaLabel = (sqFt?: number | null): string => {
+  if (!sqFt || sqFt <= 0) return '';
+  const decomposed = decomposeAreaFromSqFt(sqFt);
+  if (!decomposed) return `${sqFt.toLocaleString('en-IN')} Sq. Ft.`;
+  const unitLabelMap: Record<number, string> = {
+    43560: 'Acre',
+    14400: 'Bigha',
+    720: 'Katha',
+    1: 'Sq. Ft.'
+  };
+  const unitLabel = unitLabelMap[decomposed.unit] || 'Sq. Ft.';
+  return `${decomposed.value.toLocaleString('en-IN')} ${unitLabel}`;
+};
+
+export const formatPropertyHeadline = (ad: AdvertisementDetailDTO): string => {
+  const typeLabel = getPropertyTypeLabel(ad.propertyType);
+  const purposeLabel = getPurposeForDisplay(ad.purpose);
+  const type = Number(ad.propertyType);
+
+  let prefix = '';
+
+  if (type === AdvertisementPropertyType.FLAT && ad.flatDetail?.flatType) {
+    prefix = ad.flatDetail.flatType.trim();
+  } else if (type === AdvertisementPropertyType.HOUSE && ad.houseDetail) {
+    const bhk = ad.houseDetail.bedrooms ? `${ad.houseDetail.bedrooms} BHK` : '';
+    const structure = ad.houseDetail.houseStructure?.trim() || '';
+    prefix = [bhk, structure].filter(Boolean).join(' ');
+  } else if (
+    (type === AdvertisementPropertyType.PRIVATE_LAND ||
+      type === AdvertisementPropertyType.COMMERCIAL_LAND) &&
+    ad.landDetail?.landArea
+  ) {
+    prefix = formatLandAreaLabel(ad.landDetail.landArea);
+  } else if (type === AdvertisementPropertyType.OFFICE && ad.officeDetail?.area) {
+    prefix = `${ad.officeDetail.area.toLocaleString('en-IN')} Sq. Ft.`;
+  } else if (type === AdvertisementPropertyType.SHOP && ad.shopDetail?.area) {
+    prefix = `${ad.shopDetail.area.toLocaleString('en-IN')} Sq. Ft.`;
+  } else if (type === AdvertisementPropertyType.WAREHOUSE && ad.warehouseDetail?.area) {
+    prefix = `${ad.warehouseDetail.area.toLocaleString('en-IN')} Sq. Ft.`;
+  }
+
+  return [prefix, typeLabel, purposeLabel].filter(Boolean).join(' ');
+};
 
 // --- Currency Formatters ---
 export const formatCompactRupees = (val: number, lakhLabel: 'L' | 'Lakh' = 'Lakh'): string => {

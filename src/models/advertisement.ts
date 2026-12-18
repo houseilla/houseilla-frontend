@@ -66,7 +66,7 @@ export interface HouseDetail {
   bedrooms?: number;
   bathrooms?: number;
   balconies?: number;
-  floors: number;
+  houseStructure: string;
   noOfParking: number;
   roadFacing: string;
   roadWidth: number;

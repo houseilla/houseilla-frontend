@@ -12,6 +12,7 @@ import {
 import {
     formatCompactRupees,
     formatIndianPrice,
+    formatPropertyHeadline,
     buildImageSrc
 } from '../../../../utils/propertyFormatters';
 import {
@@ -139,7 +140,6 @@ const openPropertyDetails = (propertyId: number) => router.push(`/property/${pro
 onMounted(loadListings);
 watch(() => route.query, loadListings);
 </script>
-
 <template>
     <div class="listings-page-shell">
         <div class="listings-inner-container">
@@ -234,8 +234,8 @@ watch(() => route.query, loadListings);
                         :class="{ 'is-selected-card': isSelected(item.id) }" @click="openPropertyDetails(item.id)">
 
                         <div class="property-cover-frame">
-                            <img v-if="coverImageMap[item.id]" :src="coverImageMap[item.id]" :alt="item.areaName"
-                                class="property-cover-img" />
+                            <img v-if="coverImageMap[item.id]" :src="coverImageMap[item.id]"
+                                :alt="formatPropertyHeadline(item)" class="property-cover-img" />
                             <div v-else class="property-cover-placeholder">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                                     class="placeholder-home-svg">
@@ -245,15 +245,57 @@ watch(() => route.query, loadListings);
                                 <span>{{ getPropertyTypeLabel(item.propertyType) }}</span>
                             </div>
 
-                            <span class="purpose-corner-badge">{{ getPurposeForDisplay(item.purpose) }}</span>
-                            <span v-if="item.isVerified === AdvertisementVerificationStatus.VERIFIED"
-                                class="verified-corner-badge">Verified</span>
-                            <span v-if="item.isPremium === AdvertisementPremiumStatus.PREMIUM"
-                                class="premium-corner-badge"
-                                :class="{ 'has-verified-sibling': item.isVerified === AdvertisementVerificationStatus.VERIFIED }">
-                                Premium
-                            </span>
+                            <!-- Top-Left: Solid Golden Crown + Solid Theme-Blue Verified Shield -->
+                            <div class="top-left-badges-stack">
+                                <span v-if="item.isPremium === AdvertisementPremiumStatus.PREMIUM"
+                                    class="top-left-crown-badge" title="Premium Listing" aria-label="Premium Listing">
+                                    <svg width="31" height="28" viewBox="2 4 60 48" fill="currentColor">
+                                        <circle cx="9" cy="20" r="4.5" />
+                                        <circle cx="32" cy="10" r="4.5" />
+                                        <circle cx="55" cy="20" r="4.5" />
+                                        <path
+                                            d="M11 23 C18 31, 25 30, 32 16 C39 30, 46 31, 53 23 L47 42 C37 40, 27 40, 17 42 Z" />
+                                        <ellipse cx="32" cy="47" rx="15" ry="3.5" />
+                                    </svg>
+                                </span>
 
+
+                                <span v-if="item.isVerified === AdvertisementVerificationStatus.VERIFIED"
+                                    class="top-left-verified-shield" title="Verified Property"
+                                    aria-label="Verified Property">
+                                    <svg width="26" height="28" viewBox="0 0 80 86" fill="none">
+                                        <!-- Shield Upper Crest -->
+                                        <path d="M40 4 L70 15 L68 35 L12 35 L10 15 Z" fill="currentColor" />
+                                        <!-- Three Stars Inside Upper Crest -->
+                                        <polygon
+                                            points="40,13 41.8,17.5 46.5,17.8 43,20.8 44,25.5 40,23 36,25.5 37,20.8 33.5,17.8 38.2,17.5"
+                                            fill="#ffffff" />
+                                        <polygon
+                                            points="24,18 25.3,21.2 28.8,21.5 26.2,23.6 27,27 24,25.2 21,27 21.8,23.6 19.2,21.5 22.7,21.2"
+                                            fill="#ffffff" />
+                                        <polygon
+                                            points="56,18 57.3,21.2 60.8,21.5 58.2,23.6 59,27 56,25.2 53,27 53.8,23.6 51.2,21.5 54.7,21.2"
+                                            fill="#ffffff" />
+
+                                        <!-- Center Horizontal Banner -->
+                                        <path d="M6 38 L74 38 L69 55 L11 55 Z" fill="currentColor" />
+                                        <text x="40" y="50.5" text-anchor="middle" fill="#ffffff" font-size="11.5"
+                                            font-weight="900" letter-spacing="0.8"
+                                            font-family="Inter, system-ui, sans-serif">
+                                            VERIFIED
+                                        </text>
+
+                                        <!-- Shield Lower Point & Decorative Line -->
+                                        <path d="M13 58 L67 58 C62 71 49 78 40 82 C31 78 18 71 13 58 Z"
+                                            fill="currentColor" />
+                                        <line x1="25" y1="65" x2="55" y2="65" stroke="#ffffff" stroke-width="2"
+                                            stroke-linecap="round" />
+                                        <circle cx="40" cy="65" r="3" fill="#ffffff" />
+                                    </svg>
+                                </span>
+                            </div>
+
+                            <!-- Top-Right: Select Checkbox -->
                             <button type="button" class="card-select-toggle-btn"
                                 :class="{ 'is-checked': isSelected(item.id) }"
                                 :title="isSelected(item.id) ? 'Deselect property' : 'Select property'"
@@ -265,6 +307,13 @@ watch(() => route.query, loadListings);
                                 </svg>
                                 <span v-else class="card-select-ring"></span>
                             </button>
+
+                            <!-- Bottom-Left: Key-Attribute Headline Overlay -->
+                            <div class="bottom-left-headline-scrim">
+                                <span class="bottom-left-headline-text">
+                                    {{ formatPropertyHeadline(item) }}
+                                </span>
+                            </div>
                         </div>
 
                         <div class="property-card-body">
@@ -273,12 +322,11 @@ watch(() => route.query, loadListings);
                             </div>
 
                             <div class="property-title-line">
-                                {{ getPropertyTypeLabel(item.propertyType) }} in {{ item.areaName }}
+                                {{ item.areaName }}<span v-if="item.district">, {{ item.district }}</span>
                             </div>
 
                             <div class="property-address-subline line-clamp-1">
-                                {{ item.addressLine1 }}<span v-if="item.district">, {{ item.district }}</span>
-                                <span v-if="item.pincode"> - {{ item.pincode }}</span>
+                                {{ item.addressLine1 }}<span v-if="item.pincode"> - {{ item.pincode }}</span>
                             </div>
 
                             <div v-if="item.advertiserName" class="property-address-subline line-clamp-1"

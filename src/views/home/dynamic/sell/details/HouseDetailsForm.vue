@@ -5,6 +5,7 @@ import {
     SessionKey,
     LAND_AREA_UNIT_OPTIONS,
     BUILDING_AREA_UNIT_OPTIONS,
+    HOUSE_STRUCTURE_OPTIONS,
     ROAD_FACING_OPTIONS,
     ROAD_WIDTH_UNIT_OPTIONS,
     RESIDENTIAL_FURNISHED_OPTIONS
@@ -26,10 +27,10 @@ const localLandAreaUnit = ref<number>(1);
 const localCarpetAreaValue = ref<number | null>(null);
 const localCarpetAreaUnit = ref<number>(1);
 
+const localHouseStructure = ref<string>('Simplex');
 const localBedrooms = ref<number | null>(3);
 const localBathrooms = ref<number | null>(2);
 const localBalconies = ref<number>(1);
-const localFloors = ref<number | null>(1);
 const localNoOfParking = ref<number>(0);
 const localPropertyAge = ref<number>(0);
 const localFurnishingStatus = ref<string>('Semi-Furnished');
@@ -69,7 +70,6 @@ const roadWidthReadout = computed<string>(() => {
 const handleRoadWidthUnitChange = () => {
     localRoadWidthSlider.value = activeRoadWidthUnit.value.min;
 };
-
 onMounted(() => {
     const cachedAd = sessionStorage.getItem(SessionKey.ADVERTISEMENT);
     if (cachedAd) {
@@ -94,10 +94,10 @@ onMounted(() => {
                 localCarpetAreaValue.value = parsedDetails.carpetArea;
             }
 
+            localHouseStructure.value = parsedDetails.houseStructure || 'Simplex';
             localBedrooms.value = parsedDetails.bedrooms ?? 3;
             localBathrooms.value = parsedDetails.bathrooms ?? 2;
             localBalconies.value = parsedDetails.balconies ?? 0;
-            localFloors.value = parsedDetails.floors ?? 1;
             localNoOfParking.value = parsedDetails.noOfParking ?? 0;
             localPropertyAge.value = parsedDetails.propertyAge ?? 0;
             localFurnishingStatus.value = parsedDetails.furnishingStatus || 'Semi-Furnished';
@@ -124,6 +124,11 @@ const handleSaveHouseDetails = async () => {
         errorMessage.value = 'Missing valid Advertisement ID. Please complete Step 5 first.';
         return;
     }
+    if (!localHouseStructure.value) {
+        validationError.value = true;
+        errorMessage.value = 'Please select the house structure.';
+        return;
+    }
     if (!localLandAreaValue.value || localLandAreaValue.value <= 0 || computedLandSqFt.value <= 0) {
         validationError.value = true;
         errorMessage.value = 'Please enter a valid plot / land area.';
@@ -142,11 +147,6 @@ const handleSaveHouseDetails = async () => {
     if (!localBathrooms.value || localBathrooms.value < 1) {
         validationError.value = true;
         errorMessage.value = 'Please enter the number of bathrooms (minimum 1).';
-        return;
-    }
-    if (!localFloors.value || localFloors.value < 1) {
-        validationError.value = true;
-        errorMessage.value = 'Please enter the total number of floors (minimum 1).';
         return;
     }
     if (localNoOfParking.value < 0) {
@@ -170,10 +170,10 @@ const handleSaveHouseDetails = async () => {
         advertisementId: advertisementId.value,
         landArea: computedLandSqFt.value,
         carpetArea: computedCarpetSqFt.value,
+        houseStructure: localHouseStructure.value,
         bedrooms: localBedrooms.value,
         bathrooms: localBathrooms.value,
         balconies: localBalconies.value || 0,
-        floors: localFloors.value,
         noOfParking: localNoOfParking.value || 0,
         roadFacing: localRoadFacing.value,
         roadWidth: computedRoadWidthFt.value,
@@ -195,11 +195,27 @@ const handleSaveHouseDetails = async () => {
     }
 };
 </script>
-
 <template>
     <div class="vertical-stack-form animate-fade-in">
 
-        <!-- 1. PLOT / LAND AREA (Katha -> Sq. Ft.) -->
+        <!-- 1. HOUSE STRUCTURE -->
+        <div>
+            <span class="flat-section-caption-label">House Structure</span>
+            <div class="borderless-flat-radio-row mobile-wrapping-radio-row"
+                :class="{ 'is-invalid-field': validationError && !localHouseStructure }">
+                <label v-for="structure in HOUSE_STRUCTURE_OPTIONS" :key="structure" class="flat-radio-label-node"
+                    :class="{ 'is-active-node': localHouseStructure === structure }">
+                    <input type="radio" name="houseStructureGroup" :value="structure" v-model="localHouseStructure"
+                        class="hidden-radio-input" />
+                    <span class="custom-radio-dot"></span>
+                    <span class="label-caption-string">{{ structure }}</span>
+                </label>
+            </div>
+        </div>
+
+        <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
+
+        <!-- 2. PLOT / LAND AREA -->
         <AreaUnitInput
             v-model="localLandAreaValue"
             v-model:unit-multiplier="localLandAreaUnit"
@@ -212,7 +228,7 @@ const handleSaveHouseDetails = async () => {
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- 2. CARPET AREA -->
+        <!-- 3. CARPET AREA -->
         <AreaUnitInput
             v-model="localCarpetAreaValue"
             v-model:unit-multiplier="localCarpetAreaUnit"
@@ -226,7 +242,7 @@ const handleSaveHouseDetails = async () => {
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- 3. BEDROOMS, BATHROOMS & BALCONIES -->
+        <!-- 4. BEDROOMS & BATHROOMS -->
         <div class="two-col-field-row">
             <div class="flat-form-field"
                 :class="{ 'is-invalid-field': validationError && (!localBedrooms || localBedrooms < 1) }">
@@ -246,7 +262,7 @@ const handleSaveHouseDetails = async () => {
                 </div>
             </div>
         </div>
-
+        <!-- 5. BALCONIES & PARKINGS -->
         <div class="two-col-field-row">
             <div class="flat-form-field">
                 <div class="flat-field-labeled-stack no-icon">
@@ -257,20 +273,6 @@ const handleSaveHouseDetails = async () => {
             </div>
 
             <div class="flat-form-field"
-                :class="{ 'is-invalid-field': validationError && (!localFloors || localFloors < 1) }">
-                <div class="flat-field-labeled-stack no-icon">
-                    <span class="flat-field-top-label">Total Floors</span>
-                    <input type="number" class="flat-raw-input" placeholder="e.g. 2"
-                        v-model.number="localFloors" min="1" />
-                </div>
-            </div>
-        </div>
-
-        <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
-
-        <!-- 4. PARKINGS & PROPERTY AGE -->
-        <div class="two-col-field-row">
-            <div class="flat-form-field"
                 :class="{ 'is-invalid-field': validationError && localNoOfParking < 0 }">
                 <div class="flat-field-labeled-stack no-icon">
                     <span class="flat-field-top-label">4-Wheeler Parkings (0 if none)</span>
@@ -278,19 +280,20 @@ const handleSaveHouseDetails = async () => {
                         v-model.number="localNoOfParking" min="0" />
                 </div>
             </div>
+        </div>
 
-            <div class="flat-form-field">
-                <div class="flat-field-labeled-stack no-icon">
-                    <span class="flat-field-top-label">Property Age (Years, 0 for New)</span>
-                    <input type="number" class="flat-raw-input" placeholder="0"
-                        v-model.number="localPropertyAge" min="0" />
-                </div>
+        <!-- 6. PROPERTY AGE -->
+        <div class="flat-form-field">
+            <div class="flat-field-labeled-stack no-icon">
+                <span class="flat-field-top-label">Property Age (Years, 0 for New)</span>
+                <input type="number" class="flat-raw-input" placeholder="0"
+                    v-model.number="localPropertyAge" min="0" />
             </div>
         </div>
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- 5. FURNISHING STATUS -->
+        <!-- 7. FURNISHING STATUS -->
         <div>
             <span class="flat-section-caption-label">Furnishing Status</span>
             <div class="borderless-flat-radio-row mobile-wrapping-radio-row">
@@ -306,7 +309,7 @@ const handleSaveHouseDetails = async () => {
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- 6. APPROACH ROAD WIDTH SLIDER (FT / METER) -->
+        <!-- 8. APPROACH ROAD WIDTH SLIDER -->
         <div class="vertical-input-group">
             <div class="split-field-flex-wrapper">
                 <div class="split-primary-flex-cell">
@@ -352,7 +355,7 @@ const handleSaveHouseDetails = async () => {
 
         <div class="divider-line-container"><span class="horizontal-hairline-divider"></span></div>
 
-        <!-- 7. ROAD FACING & BOUNDARY WALL -->
+        <!-- 9. ROAD FACING & BOUNDARY WALL -->
         <div class="two-col-field-row">
             <div class="flat-form-field split-unit-flex-cell"
                 :class="{ 'is-invalid-field': validationError && !localRoadFacing }">

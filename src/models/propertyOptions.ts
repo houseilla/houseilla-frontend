@@ -89,6 +89,14 @@ export const LAND_AREA_UNIT_OPTIONS = [
   { label: 'Acres', multiplier: 43560 }
 ];
 
+export const HOUSE_STRUCTURE_OPTIONS: string[] = [
+  'Simplex',
+  'Half-Duplex',
+  'Duplex',
+  'Triplex',
+  'Multi-Floor'
+];
+
 export const BUILDING_AREA_UNIT_OPTIONS = [
   { label: 'Sq. Ft.', multiplier: 1 },
   { label: 'Sq. Meter', multiplier: 10.7639 },
